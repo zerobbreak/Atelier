@@ -7,7 +7,11 @@ function isProjectChange(value: unknown): value is ProjectChange {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   if (typeof v["path"] !== "string") return false;
-  if (v["state"] === "ok") return typeof v["project"] === "object" && v["project"] !== null;
+  if (v["seq"] !== undefined && typeof v["seq"] !== "number") return false;
+  if (v["state"] === "ok") {
+    if (v["revision"] !== undefined && typeof v["revision"] !== "string") return false;
+    return typeof v["project"] === "object" && v["project"] !== null;
+  }
   return v["state"] === "error" && typeof v["message"] === "string";
 }
 
@@ -32,6 +36,10 @@ const api: AtelierApi = {
     create: (input) => ipcRenderer.invoke(CHANNELS.projectsCreate, input),
     open: (path) => ipcRenderer.invoke(CHANNELS.projectsOpen, path),
     saveBrain: (input) => ipcRenderer.invoke(CHANNELS.projectsSaveBrain, input),
+    edit: (input) => ipcRenderer.invoke(CHANNELS.projectsEdit, input),
+    undo: (projectPath) => ipcRenderer.invoke(CHANNELS.projectsUndo, projectPath),
+    redo: (projectPath) => ipcRenderer.invoke(CHANNELS.projectsRedo, projectPath),
+    history: (projectPath) => ipcRenderer.invoke(CHANNELS.projectsHistory, projectPath),
     watch: (path) => ipcRenderer.invoke(CHANNELS.projectsWatch, path),
     unwatch: () => ipcRenderer.invoke(CHANNELS.projectsUnwatch),
     onChanged: (cb) => {

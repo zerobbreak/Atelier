@@ -1,11 +1,14 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyProject, type Project } from "@atelier/schema";
+import { readProjectSnapshot } from "@atelier/project-store";
 import type { ProjectChange } from "../shared/ipc.ts";
+import { createChangeSequence, type ChangeSequence } from "./change-sequence.ts";
 import { readProject, UserFacingError } from "./projects.ts";
-import { watchProject, type ProjectWatcher } from "./project-watcher.ts";
+import { watchProject, type ProjectWatcher, type ProjectWatcherDeps } from "./project-watcher.ts";
 
 // Real folders and the real loader: only the timings are shortened.
 // One save can reach fs.watch as several events, further apart than the debounce on a busy machine. The extra read
@@ -55,14 +58,29 @@ async function replaceWithRename(name: string, dir = folder): Promise<void> {
   }
 }
 
-function start(
-  dir = folder,
-  deps: { readProject?: (p: string) => Promise<Project>; debounceMs?: number; retryMs?: number } = {},
-) {
+type StartDeps = {
+  /** Replaces the loader (most tests only need to fail or slow it down). The revision is then a hash of the project. */
+  readProject?: (p: string) => Promise<Project>;
+  readSnapshot?: ProjectWatcherDeps["readSnapshot"];
+  sequence?: ChangeSequence;
+  debounceMs?: number;
+  retryMs?: number;
+};
+
+function start(dir = folder, deps: StartDeps = {}) {
   const changes: ProjectChange[] = [];
-  const watcher = watchProject(dir, (c) => changes.push(c), { readProject, ...FAST, ...deps });
+  const { readProject: custom, readSnapshot: snapshot, sequence = createChangeSequence(), ...timing } = deps;
+  const readSnapshot: ProjectWatcherDeps["readSnapshot"] =
+    snapshot ??
+    (custom
+      ? async (p) => {
+          const project = await custom(p);
+          return { project, revision: createHash("sha256").update(JSON.stringify(project)).digest("hex").slice(0, 16) };
+        }
+      : readProjectSnapshot);
+  const watcher = watchProject(dir, (c) => changes.push(c), { readSnapshot, sequence, ...FAST, ...timing });
   open.push(watcher);
-  return { watcher, changes };
+  return { watcher, changes, sequence };
 }
 
 const names = (changes: ProjectChange[]): string[] =>
@@ -81,7 +99,7 @@ describe("watchProject", () => {
   it("current() reports a missing atelier.json as a plain error", async () => {
     const { watcher } = start();
     const now = await watcher.current();
-    expect(now).toEqual({ path: folder, state: "error", message: "This folder isn't an Atelier project (no atelier.json)" });
+    expect(now).toMatchObject({ path: folder, state: "error", message: "This folder isn't an Atelier project (no atelier.json)" });
   });
 
   it("sends the new project after a plain overwrite", async () => {
@@ -213,9 +231,9 @@ describe("watchProject", () => {
       },
     ];
     const { watcher } = start(folder, { readProject: async () => reads[0]!() });
-    expect(await watcher.current()).toEqual({ path: folder, state: "error", message: "Plain words" });
+    expect(await watcher.current()).toMatchObject({ path: folder, state: "error", message: "Plain words" });
     const other = start(folder, { readProject: async () => reads[1]!() });
-    expect(await other.watcher.current()).toEqual({ path: folder, state: "error", message: "Couldn't read atelier.json" });
+    expect(await other.watcher.current()).toMatchObject({ path: folder, state: "error", message: "Couldn't read atelier.json" });
   });
 
   it("never runs two reads at once, and reads once more if something changed during a read", async () => {
@@ -305,7 +323,7 @@ describe("watchProject", () => {
     const missing = join(root, "nope");
     const { changes, watcher } = start(missing);
     await vi.waitFor(() => expect(changes).toHaveLength(1), WAIT);
-    expect(changes[0]).toEqual({ path: missing, state: "error", message: "Atelier can't watch this project folder for changes" });
+    expect(changes[0]).toMatchObject({ path: missing, state: "error", message: "Atelier can't watch this project folder for changes" });
     expect(JSON.stringify(changes)).not.toContain("ENOENT");
     await expect(watcher.current()).resolves.toMatchObject({ state: "error" }); // still safe to call
     watcher.close();
@@ -341,5 +359,74 @@ describe("watchProject", () => {
     const { changes } = start(); // no current() yet
     await overwrite("During");
     await vi.waitFor(() => expect(names(changes).at(-1)).toBe("During"), WAIT);
+  });
+
+  describe("ordering against the app's own saves", () => {
+    it("numbers every report, later ones higher, and names the file contents", async () => {
+      await overwrite("v0");
+      const { watcher, changes } = start();
+      const first = await watcher.current();
+      await overwrite("v1");
+      await vi.waitFor(() => expect(names(changes)).toEqual(["v1"]), WAIT);
+      await overwrite("v2");
+      await vi.waitFor(() => expect(names(changes)).toEqual(["v1", "v2"]), WAIT);
+      const seqs = [first, ...changes].map((c) => c.seq);
+      expect(seqs.every((n) => typeof n === "number")).toBe(true);
+      expect(seqs).toEqual([...seqs].sort((a, b) => (a as number) - (b as number)));
+      expect(new Set(seqs).size).toBe(seqs.length);
+      const onDisk = await readProjectSnapshot(folder);
+      expect(changes.at(-1)).toMatchObject({ state: "ok", revision: onDisk.revision });
+    });
+
+    it("does not send a read that began before the app's own save, and reports the saved file instead", async () => {
+      await overwrite("old");
+      let gate: (() => void) | undefined;
+      let held = false;
+      let calls = 0;
+      const readSnapshot: ProjectWatcherDeps["readSnapshot"] = async (p) => {
+        const snap = await readProjectSnapshot(p);
+        if (++calls === 2) {
+          held = true; // this read has seen the file as it was; now it stalls
+          await new Promise<void>((resolve) => (gate = resolve));
+        }
+        return snap;
+      };
+      const { watcher, changes, sequence } = start(folder, { readSnapshot });
+      await watcher.current(); // read 1
+      await overwrite("seen by the slow read");
+      await vi.waitFor(() => expect(held).toBe(true), WAIT);
+
+      await overwrite("saved by the app");
+      const saved = sequence.write(); // what a finished edit does
+      gate?.();
+
+      await vi.waitFor(() => expect(names(changes).at(-1)).toBe("saved by the app"), WAIT);
+      expect(names(changes)).not.toContain("seen by the slow read");
+      // Everything that was sent outranks the save, so the renderer (which drops lower numbers) shows it.
+      for (const change of changes) expect(change.seq).toBeGreaterThan(saved);
+    });
+
+    it("answers current() with a number but does not count a read overtaken by a save as sent", async () => {
+      await overwrite("same");
+      let gate: (() => void) | undefined;
+      let calls = 0;
+      const readSnapshot: ProjectWatcherDeps["readSnapshot"] = async (p) => {
+        const snap = await readProjectSnapshot(p);
+        if (++calls === 1) await new Promise<void>((resolve) => (gate = resolve));
+        return snap;
+      };
+      const { watcher, changes, sequence } = start(folder, { readSnapshot });
+      const pending = watcher.current();
+      await vi.waitFor(() => expect(gate).toBeDefined(), WAIT);
+      const saved = sequence.write();
+      gate?.();
+      const answer = await pending;
+      expect(answer).toMatchObject({ state: "ok" });
+      expect(answer.seq).toBeLessThan(saved); // the renderer will see it is older than the save
+      // Not remembered as sent: the same file read again is reported, with a number above the save.
+      await overwrite("same"); // a file event, same bytes
+      await vi.waitFor(() => expect(changes).toHaveLength(1), WAIT);
+      expect(changes[0]!.seq).toBeGreaterThan(saved);
+    });
   });
 });

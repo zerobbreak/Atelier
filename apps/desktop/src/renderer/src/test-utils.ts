@@ -1,6 +1,23 @@
 import { vi, type Mock } from "vitest";
-import type { Project } from "@atelier/schema";
-import type { AtelierApi, AuthStatus, OpenedProject, ProjectChange, RecentProject } from "../../shared/ipc.ts";
+import {
+  addBoardLink,
+  applyBoardEdit,
+  createBoard,
+  describeSteps,
+  removeBoardLink,
+  type BoardOperation,
+  type Project,
+} from "@atelier/schema";
+import type {
+  AtelierApi,
+  AuthStatus,
+  EditHistory,
+  EditResult,
+  OpenedProject,
+  ProjectChange,
+  ProjectEdit,
+  RecentProject,
+} from "../../shared/ipc.ts";
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -48,6 +65,12 @@ export type MockApi = {
   create: Mock<AtelierApi["projects"]["create"]>;
   open: Mock<AtelierApi["projects"]["open"]>;
   saveBrain: Mock<AtelierApi["projects"]["saveBrain"]>;
+  edit: Mock<AtelierApi["projects"]["edit"]>;
+  undo: Mock<AtelierApi["projects"]["undo"]>;
+  redo: Mock<AtelierApi["projects"]["redo"]>;
+  history: Mock<AtelierApi["projects"]["history"]>;
+  /** Sets the project the mocked folder "holds on disk": what the next edit changes and what `watch` returns. */
+  setProject: (project: Project) => void;
   watch: Mock<AtelierApi["projects"]["watch"]>;
   unwatch: Mock<AtelierApi["projects"]["unwatch"]>;
   onChanged: Mock<AtelierApi["projects"]["onChanged"]>;
@@ -86,7 +109,9 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     makeProject({ brain: { ...brain, rules: brain.rules, componentMap: [] } }),
   );
   // Resolves with the project as it is "on disk"; tests emit later changes with emitChanged.
-  const watch = vi.fn<AtelierApi["projects"]["watch"]>(async (path) => ({ path, state: "ok", project: makeProject() }));
+  // Unless a test called setProject or made an edit, that is a fresh default project, as it always was.
+  let served: Project | null = null;
+  const watch = vi.fn<AtelierApi["projects"]["watch"]>(async (path) => ({ path, state: "ok", project: served ?? makeProject() }));
   const unwatch = vi.fn<AtelierApi["projects"]["unwatch"]>(async () => undefined);
   const unsubscribeChanged = vi.fn<() => void>();
   const changedCallbacks = new Set<(change: ProjectChange) => void>();
@@ -109,9 +134,84 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
   });
   const artifactsRemove = vi.fn<AtelierApi["artifacts"]["remove"]>(async () => undefined);
 
+  // ---- editing: the real edit engine on an in-memory project, so renderer tests can check results ----
+  // What the mocked folder holds, as far as an edit is concerned. `opens` is how many times a project was opened or
+  // created when it was set, so an open that comes later (a test opening some other project) wins over it.
+  let known: { project: Project; opens: number } | null = null;
+  const opensSoFar = (): number => open.mock.calls.length + create.mock.calls.length;
+  const remember = (project: Project): void => {
+    known = { project, opens: opensSoFar() };
+  };
+  const latestOpened = (): Project | null => {
+    const opened: { order: number; project: Project }[] = [];
+    for (const fn of [open, create]) {
+      fn.mock.settledResults.forEach((r, i) => {
+        if (r.type === "fulfilled") opened.push({ order: fn.mock.invocationCallOrder[i] ?? 0, project: r.value.project });
+      });
+    }
+    opened.sort((a, b) => b.order - a.order);
+    return opened[0]?.project ?? null;
+  };
+  const currentProject = (): Project => {
+    if (known && known.opens === opensSoFar()) return known.project;
+    return latestOpened() ?? known?.project ?? makeProject();
+  };
+
+  type MockStep = { label: string; before: Project; after: Project };
+  const stacks = { undo: [] as MockStep[], redo: [] as MockStep[] };
+  let seq = 0;
+  const historyNow = (): EditHistory => ({ undo: stacks.undo.at(-1)?.label ?? null, redo: stacks.redo.at(-1)?.label ?? null });
+  const finish = (project: Project, warnings: EditResult["warnings"] = [], createdBoardId?: string): EditResult => {
+    remember(project);
+    served = project;
+    seq += 1;
+    const result: EditResult = { project, warnings, history: historyNow(), revision: `mock-${seq}`, seq };
+    if (createdBoardId !== undefined) result.createdBoardId = createdBoardId;
+    return result;
+  };
+  const planEdit = (project: Project, edit: ProjectEdit): { project: Project; label: string; warnings: EditResult["warnings"]; createdBoardId?: string } => {
+    switch (edit.type) {
+      case "board": {
+        const r = applyBoardEdit(project, edit.boardId, edit.operations as BoardOperation[]);
+        const board = r.project.boards.find((b) => b.id === edit.boardId)!;
+        return { project: r.project, label: r.steps.length === 0 ? "" : describeSteps(r.steps, board), warnings: r.warnings };
+      }
+      case "create-board": {
+        const r = createBoard(project, { kind: edit.kind, name: edit.name });
+        return { project: r.project, label: `Added the board "${r.board.name}"`, warnings: r.warnings, createdBoardId: r.board.id };
+      }
+      case "add-link":
+        return { project: addBoardLink(project, edit.link), label: "Added a link", warnings: [] };
+      case "remove-link":
+        return { project: removeBoardLink(project, edit.link), label: "Removed a link", warnings: [] };
+    }
+  };
+  const edit = vi.fn<AtelierApi["projects"]["edit"]>(async ({ edit: change }) => {
+    const before = currentProject();
+    const planned = planEdit(before, change); // throws the engine's own message on a bad edit
+    if (planned.label !== "") {
+      stacks.undo.push({ label: planned.label, before, after: planned.project });
+      stacks.redo.length = 0;
+    }
+    return finish(planned.project, planned.warnings, planned.createdBoardId);
+  });
+  const undo = vi.fn<AtelierApi["projects"]["undo"]>(async () => {
+    const step = stacks.undo.pop();
+    if (!step) throw new Error("There's nothing to undo");
+    stacks.redo.push(step);
+    return finish(step.before);
+  });
+  const redo = vi.fn<AtelierApi["projects"]["redo"]>(async () => {
+    const step = stacks.redo.pop();
+    if (!step) throw new Error("There's nothing to redo");
+    stacks.undo.push(step);
+    return finish(step.after);
+  });
+  const history = vi.fn<AtelierApi["projects"]["history"]>(async () => historyNow());
+
   const api: AtelierApi = {
     auth: { status, login, cancelLogin, onLoginUrl },
-    projects: { listRecent, pickFolder, create, open, saveBrain, watch, unwatch, onChanged },
+    projects: { listRecent, pickFolder, create, open, saveBrain, edit, undo, redo, history, watch, unwatch, onChanged },
     account: { status: accountStatus, signUp: accountSignUp, signIn: accountSignIn, signOut: accountSignOut },
     api: { health: apiHealth },
     artifacts: { list: artifactsList, add: artifactsAdd, remove: artifactsRemove },
@@ -132,11 +232,20 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     create,
     open,
     saveBrain,
+    edit,
+    undo,
+    redo,
+    history,
+    setProject: (project) => {
+      remember(project);
+      served = project;
+    },
     watch,
     unwatch,
     onChanged,
     unsubscribeChanged,
     emitChanged: (change) => {
+      if (change.state === "ok") remember(change.project); // what a later edit works on
       for (const cb of [...changedCallbacks]) cb(change);
     },
     openExternal,

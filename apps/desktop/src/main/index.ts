@@ -1,11 +1,14 @@
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from "electron";
 import { cancelLogin, getAuthStatus, login } from "./auth.ts";
+import { readProjectSnapshot } from "@atelier/project-store";
 import { createAccount } from "./account.ts";
 import { createApiClient } from "./api-client.ts";
+import { createChangeSequence } from "./change-sequence.ts";
 import { registerHandlers } from "./ipc-handlers.ts";
 import { createLocalArtifacts } from "./local-artifacts.ts";
 import { createProject, listRecent, openProject, readProject, saveBrain, updateProject } from "./projects.ts";
+import { createProjectSessions } from "./project-session.ts";
 import { watchProject } from "./project-watcher.ts";
 import { publicConfig } from "./public-config.ts";
 import { isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
@@ -57,6 +60,9 @@ const account = createAccount({
 });
 const apiClient = createApiClient({ apiBaseUrl: publicConfig.apiBaseUrl, account, fetch });
 
+// One order for everything main tells the renderer about a project (edit results and watcher events alike).
+const sequence = createChangeSequence();
+
 registerHandlers(ipcMain, {
   userDataDir: app.getPath("userData"),
   isTrustedSender: (event) => isTrustedSender(event, location),
@@ -74,11 +80,23 @@ registerHandlers(ipcMain, {
   openExternal: (url) => shell.openExternal(url),
   account,
   apiHealth: () => apiClient.health(),
-  saveBrain,
-  watchProject: (path, onChange) => watchProject(path, onChange, { readProject }),
+  saveBrain: async (path, brain) => {
+    const saved = await saveBrain(path, brain);
+    sequence.write(); // so a folder read that began before this save is never sent as if it were newer
+    return saved;
+  },
+  watchProject: (path, onChange) => watchProject(path, onChange, { readSnapshot: readProjectSnapshot, sequence }),
+  editing: createProjectSessions({ sequence }),
   // Stored in the project folder. The Atelier account and Neon Function stay wired above for a later,
   // optional cloud sync, but no project data is sent to them.
-  artifacts: createLocalArtifacts({ readProject, updateProject }),
+  artifacts: createLocalArtifacts({
+    readProject,
+    updateProject: async (path, change) => {
+      const saved = await updateProject(path, change);
+      sequence.write();
+      return saved;
+    },
+  }),
 });
 
 void app.whenReady().then(() => {

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHANNELS, INVOKE_CHANNELS } from "../shared/ipc.ts";
 import type { Project } from "@atelier/schema";
+import { BOARD_NAME_SENTENCE } from "./edit-messages.ts";
 import { UserFacingError } from "./projects.ts";
 import { registerHandlers, type HandlerDeps, type IpcEventLike, type NavigationDetailsLike } from "./ipc-handlers.ts";
-import type { ProjectChange } from "../shared/ipc.ts";
+import type { EditResult, ProjectChange, ProjectEditInput } from "../shared/ipc.ts";
 import type { ProjectWatcher } from "./project-watcher.ts";
 
 type Listener = (event: IpcEventLike, ...args: unknown[]) => unknown;
@@ -13,6 +14,13 @@ const fakeProject = {
   name: "Harbor",
   createdAt: "2026-12-01T10:00:00.000Z",
 } as Project;
+const editResult: EditResult = {
+  project: fakeProject,
+  warnings: [],
+  history: { undo: null, redo: null },
+  revision: "0123456789abcdef",
+  seq: 7,
+};
 const created = { project: fakeProject, path: "/p/a-folder" };
 const opened = { project: fakeProject, path: "/real/a" };
 const linked = {
@@ -102,6 +110,12 @@ function setup() {
     apiHealth: vi.fn(async () => ({ state: "not-configured" as const })),
     saveBrain: vi.fn(async (_path: string, _brain: unknown) => fakeProject),
     watchProject,
+    editing: {
+      edit: vi.fn(async (_p: string, _e: ProjectEditInput) => editResult),
+      undo: vi.fn(async (_p: string) => editResult),
+      redo: vi.fn(async (_p: string) => editResult),
+      history: vi.fn(async (_p: string) => ({ undo: null, redo: null })),
+    },
     artifacts: {
       list: vi.fn(async (_p: string) => ({ state: "ok" as const, items: [] })),
       add: vi.fn(async (_p: string, _i: { url: string; title?: string | undefined }) => linked),
@@ -223,9 +237,139 @@ describe("registerHandlers", () => {
     for (const channel of handlers.keys()) {
       await expect(call(channel, "https://claude.com/x")).rejects.toThrow("Untrusted");
     }
-    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.watchProject, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove]) {
+    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.watchProject, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove, deps.editing.edit, deps.editing.undo, deps.editing.redo, deps.editing.history]) {
       expect(fn).not.toHaveBeenCalled();
     }
+  });
+
+  describe("editing", () => {
+    const board = { type: "board", boardId: "screens", operations: [{ op: "rename_board", name: "New" }] };
+    const input = (edit: unknown, projectPath = "/p/one") => ({ projectPath, edit });
+
+    it("hands a valid edit to the session and returns its result", async () => {
+      const { call, deps } = setup();
+      const edit = { type: "create-board", kind: "research", name: "  Notes  " };
+      await expect(call(CHANNELS.projectsEdit, input(edit))).resolves.toBe(editResult);
+      expect(deps.editing.edit).toHaveBeenCalledWith("/p/one", { type: "create-board", kind: "research", name: "Notes" });
+
+      await call(CHANNELS.projectsEdit, input(board));
+      expect(deps.editing.edit).toHaveBeenLastCalledWith("/p/one", board);
+      const link = { from: "a", to: "b", kind: "uses" };
+      await call(CHANNELS.projectsEdit, input({ type: "add-link", link }));
+      await call(CHANNELS.projectsEdit, input({ type: "remove-link", link }));
+      expect(deps.editing.edit).toHaveBeenCalledTimes(4);
+    });
+
+    it("passes operations on unchecked, leaving the engine to judge each one", async () => {
+      const { call, deps } = setup();
+      const odd = { type: "board", boardId: "screens", operations: [{ op: "no-such-op" }, 5, null] };
+      await call(CHANNELS.projectsEdit, input(odd));
+      expect(deps.editing.edit).toHaveBeenCalledWith("/p/one", odd);
+    });
+
+    it("removes values a drag can leave behind, like saving and reading back would", async () => {
+      const { call, deps } = setup();
+      const op = { op: "set_position", nodeId: "home", position: { x: -0, y: 5 }, extra: undefined };
+      await call(CHANNELS.projectsEdit, input({ type: "board", boardId: "screens", operations: [op] }));
+      const sent = deps.editing.edit.mock.calls[0]![1] as { operations: Record<string, unknown>[] };
+      expect(Object.is((sent.operations[0]!["position"] as { x: number }).x, 0)).toBe(true);
+      expect("extra" in sent.operations[0]!).toBe(false);
+    });
+
+    const cyclic: Record<string, unknown> = { op: "update", nodeId: "a" };
+    cyclic["set"] = cyclic;
+    const deepNode = (levels: number) => {
+      let node: Record<string, unknown> = { id: "leaf", type: "frame", name: "Leaf", size: { w: 1, h: 1 }, style: {}, children: [] };
+      for (let i = 0; i < levels; i++) node = { id: `n${i}`, type: "frame", name: "N", size: { w: 1, h: 1 }, style: {}, children: [node] };
+      return node;
+    };
+    const tooMany = Array.from({ length: 201 }, () => ({ op: "remove", nodeId: "a" }));
+    const bad: Array<[string, unknown[]]> = [
+      ["no arguments", []],
+      ["an extra argument", [input(board), "x"]],
+      ["a missing path", [{ edit: board }]],
+      ["a relative path", [input(board, "relative/dir")]],
+      ["a path with ..", [input(board, "/p/../etc")]],
+      ["an unknown edit type", [input({ type: "delete-everything" })]],
+      ["an unknown key on the edit", [input({ ...board, sneaky: true })]],
+      ["an unknown key on the input", [{ ...input(board), sneaky: true }]],
+      ["no operations", [input({ ...board, operations: [] })]],
+      ["too many operations", [input({ ...board, operations: tooMany })]],
+      ["operations that aren't a list", [input({ ...board, operations: { op: "remove" } })]],
+      ["a board kind that doesn't exist", [input({ type: "create-board", kind: "secret", name: "x" })]],
+      ["a blank board name", [input({ type: "create-board", kind: "flow", name: "   " })]],
+      ["an over-long board name", [input({ type: "create-board", kind: "flow", name: "x".repeat(121) })]],
+      ["a link with the wrong kind", [input({ type: "add-link", link: { from: "a", to: "b", kind: "owns" } })]],
+      ["a cycle", [input({ ...board, operations: [cyclic] })]],
+      ["nodes nested past the limit", [input({ ...board, operations: [{ op: "insert", parentId: "root", node: deepNode(70) }] })]],
+      ["more than about 2 MB", [input({ ...board, operations: [{ op: "update", nodeId: "a", set: { text: "x".repeat(2 * 1024 * 1024 + 10) } }] })]],
+      ["a value that isn't plain data", [input({ ...board, operations: [new Date()] })]],
+      // JSON would turn these into null, which in an edit means "delete" or "clear".
+      ["a number that isn't a number", [input({ ...board, operations: [{ op: "update", nodeId: "a", set: { style: { opacity: NaN } } }] })]],
+      ["an infinite number", [input({ ...board, operations: [{ op: "set_position", nodeId: "a", position: { x: Infinity, y: 0 } }] })]],
+      ["more than 2 MB once written out in UTF-8", [input({ ...board, operations: [{ op: "update", nodeId: "a", set: { text: "あ".repeat(750_000) } }] })]],
+    ];
+    it.each(bad)("refuses %s without calling the session", async (_name, args) => {
+      const { call, deps } = setup();
+      await expect(call(CHANNELS.projectsEdit, ...args)).rejects.toMatchObject({ name: "UserFacingError" });
+      expect(deps.editing.edit).not.toHaveBeenCalled();
+    });
+
+    it("says plainly when a new board's name is blank or too long, and otherwise just that the edit isn't valid", async () => {
+      const { call } = setup();
+      for (const name of ["   ", "", "x".repeat(121)]) {
+        await expect(call(CHANNELS.projectsEdit, input({ type: "create-board", kind: "flow", name }))).rejects.toThrow(BOARD_NAME_SENTENCE);
+      }
+      await expect(call(CHANNELS.projectsEdit, input({ type: "create-board", kind: "secret", name: "ok" }))).rejects.toThrow("That edit isn't valid");
+    });
+
+    it("refuses a sparse array of a billion slots without walking it", async () => {
+      const { call, deps } = setup();
+      // Built inside the test and never handed to the test runner as a parameter, which would try to print it.
+      const args = [input({ ...board, operations: new Array(1_000_000_000) })];
+      const started = Date.now();
+      await expect(call(CHANNELS.projectsEdit, ...args)).rejects.toMatchObject({ name: "UserFacingError" });
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(deps.editing.edit).not.toHaveBeenCalled();
+    });
+
+    it("refuses a shared-reference tree that would blow up when walked", async () => {
+      const { call, deps } = setup();
+      let node: Record<string, unknown> = { leaf: "x" };
+      for (let i = 0; i < 60; i++) node = { a: node, b: node }; // 2^60 paths, 60 objects
+      await expect(call(CHANNELS.projectsEdit, input({ ...board, operations: [node] }))).rejects.toMatchObject({ name: "UserFacingError" });
+      expect(deps.editing.edit).not.toHaveBeenCalled();
+    });
+
+    it("accepts nodes nested as deep as a node may be", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsEdit, input({ ...board, operations: [{ op: "insert", parentId: "root", node: deepNode(60) }] }));
+      expect(deps.editing.edit).toHaveBeenCalledOnce();
+    });
+
+    it("checks the sender before reading anything", async () => {
+      const { call, deps, state } = setup();
+      state.trusted = false;
+      for (const channel of [CHANNELS.projectsEdit, CHANNELS.projectsUndo, CHANNELS.projectsRedo, CHANNELS.projectsHistory]) {
+        await expect(call(channel, cyclic)).rejects.toThrow("Untrusted IPC sender");
+      }
+      expect(deps.editing.edit).not.toHaveBeenCalled();
+      expect(deps.editing.undo).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [CHANNELS.projectsUndo, "undo"],
+      [CHANNELS.projectsRedo, "redo"],
+      [CHANNELS.projectsHistory, "history"],
+    ] as const)("%s takes one full folder path and nothing else", async (channel, method) => {
+      const { call, deps } = setup();
+      await call(channel, "/p/one");
+      expect(deps.editing[method]).toHaveBeenCalledWith("/p/one");
+      for (const args of [[], [5], ["relative"], ["/p/../x"], ["/p/one", "extra"], [{ projectPath: "/p/one" }]]) {
+        await expect(call(channel, ...args)).rejects.toThrow();
+      }
+      expect(deps.editing[method]).toHaveBeenCalledOnce();
+    });
   });
 
   it("does not send a login URL to a destroyed webContents", async () => {

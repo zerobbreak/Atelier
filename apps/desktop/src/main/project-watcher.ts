@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import type { Project } from "@atelier/schema";
 import type { ProjectChange } from "../shared/ipc.ts";
+import type { ChangeSequence } from "./change-sequence.ts";
 import { UserFacingError } from "./projects.ts";
 
 const PROJECT_FILE = "atelier.json";
@@ -18,7 +19,10 @@ export interface ProjectWatcher {
 }
 
 export interface ProjectWatcherDeps {
-  readProject(path: string): Promise<Project>;
+  /** The project and the revision (the exact file contents it came from). */
+  readSnapshot(path: string): Promise<{ project: Project; revision: string }>;
+  /** Orders this watcher's reports against the app's own saves: see change-sequence.ts. */
+  sequence: Pick<ChangeSequence, "next" | "lastWrite">;
   /** Wait after the last file event before reading. Default 100 ms. */
   debounceMs?: number;
   /** Wait before the one retry of a failed read. Default 150 ms. */
@@ -59,10 +63,14 @@ export function watchProject(
     return run;
   }
 
-  async function readOnce(): Promise<ProjectChange> {
+  /** `stale`: the app saved something while this read ran, so the read may show the file from before that save. */
+  async function readOnce(): Promise<{ change: ProjectChange; stale: boolean }> {
+    const seq = deps.sequence.next(); // numbered before the read starts: a later save outranks it
+    const finish = (change: ProjectChange) => ({ change, stale: deps.sequence.lastWrite() > seq });
     for (let attempt = 0; ; attempt++) {
       try {
-        return { path, state: "ok", project: await deps.readProject(path) };
+        const snap = await deps.readSnapshot(path);
+        return finish({ path, state: "ok", project: snap.project, revision: snap.revision, seq });
       } catch (e) {
         // A replace can briefly show the file as missing or half written: look once more before reporting.
         if (attempt === 0 && !closed) {
@@ -70,12 +78,13 @@ export function watchProject(
           continue;
         }
         const message = e instanceof UserFacingError ? e.message : READ_FAILED;
-        return { path, state: "error", message };
+        return finish({ path, state: "error", message, seq });
       }
     }
   }
 
-  const keyOf = (change: ProjectChange): string => JSON.stringify(change);
+  // What makes two reports "the same" for the renderer: the file contents, or the same message. Never `seq`.
+  const keyOf = (change: ProjectChange): string => (change.state === "ok" ? `ok:${change.revision ?? ""}` : `error:${change.message}`);
 
   /** Sends `change` unless it is what the renderer already has, or the watcher is closed. */
   function emit(change: ProjectChange): void {
@@ -97,7 +106,11 @@ export function watchProject(
     void exclusive(async () => {
       queued = false;
       if (closed) return;
-      emit(await readOnce());
+      const { change, stale } = await readOnce();
+      // The renderer would ignore a report numbered below the app's own save, and remembering it as sent would then
+      // hide the same file later. Look again instead, after the save.
+      if (stale) schedule();
+      else emit(change);
     });
   }
 
@@ -137,8 +150,9 @@ export function watchProject(
   return {
     current: () =>
       exclusive(async () => {
-        const change = await readOnce();
-        if (!closed) lastKey = keyOf(change);
+        const { change, stale } = await readOnce();
+        // A stale answer is still returned (the caller asked), but not remembered as sent, so a later event still goes out.
+        if (!closed && !stale) lastKey = keyOf(change);
         return change;
       }),
     close,

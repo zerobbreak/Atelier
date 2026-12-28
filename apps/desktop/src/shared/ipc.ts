@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProjectName, type Project } from "@atelier/schema";
+import { BOARD_LIMITS, BoardKind, BoardLink, ProjectName, type BoardOperation, type Project } from "@atelier/schema";
 
 export type AuthStatus =
   | { state: "cli-missing" }
@@ -38,10 +38,40 @@ export type RecentProject = { name: string; path: string; openedAt: string };
 /**
  * What is on disk in a watched project's atelier.json. `path` is exactly the string given to `watch`, so the
  * renderer can ignore events for another project. On "error" the last good project stays valid.
+ *
+ * `seq` orders everything main reports (these events, `watch()`, and every EditResult): a higher number means
+ * main learned of it later in a way that can't be older. The renderer ignores any change or result whose `seq`
+ * is lower than the last one it applied. `revision` names the exact file contents (it is also in EditResult).
+ * Main always sets both; they are optional in the type only so callers that build a change by hand still compile.
+ * A change without a `seq` is always applied.
  */
 export type ProjectChange =
-  | { path: string; state: "ok"; project: Project }
-  | { path: string; state: "error"; message: string }; // safe to show
+  | { path: string; state: "ok"; project: Project; revision?: string; seq?: number }
+  | { path: string; state: "error"; message: string; seq?: number }; // safe to show
+
+/** One change to a project. Board operations are checked by the edit engine; the renderer never sends steps. */
+export type ProjectEdit =
+  | { type: "board"; boardId: string; operations: BoardOperation[] }
+  | { type: "create-board"; kind: BoardKind; name: string }
+  | { type: "add-link"; link: BoardLink }
+  | { type: "remove-link"; link: BoardLink };
+
+/** A plain label of the next step in each direction (null = nothing to undo or redo), for tooltips. */
+export type EditHistory = { undo: string | null; redo: string | null };
+
+/**
+ * What an edit, undo or redo leaves on disk. Apply it only if `seq` is not lower than the last `seq` you applied
+ * (see ProjectChange). `warnings` are the engine's notes about parts that won't show as intended.
+ * A rejected undo or redo carries no history: ask `history()` afterwards, because the step may have been dropped.
+ */
+export type EditResult = {
+  project: Project;
+  warnings: { nodeId: string; message: string }[];
+  history: EditHistory;
+  createdBoardId?: string;
+  revision: string;
+  seq: number;
+};
 
 export interface AtelierApi {
   auth: {
@@ -55,7 +85,11 @@ export interface AtelierApi {
     pickFolder(): Promise<string | null>; // native folder dialog
     create(input: { name: string; parentDir: string }): Promise<OpenedProject>;
     open(path: string): Promise<OpenedProject>; // path = project folder
-    saveBrain(input: { projectPath: string; brain: BrainEdit }): Promise<Project>; // returns the saved project; rejects with a UserFacingError message
+    saveBrain(input: { projectPath: string; brain: BrainEdit }): Promise<Project>; // returns the saved project; rejects with a UserFacingError message. No seq.
+    edit(input: { projectPath: string; edit: ProjectEdit }): Promise<EditResult>; // applies, saves and records for undo; rejects with a UserFacingError message
+    undo(projectPath: string): Promise<EditResult>; // rejects with a plain message if there is nothing to undo or the step no longer fits
+    redo(projectPath: string): Promise<EditResult>;
+    history(projectPath: string): Promise<EditHistory>; // always resolves; call it after a rejected undo or redo
     watch(path: string): Promise<ProjectChange>; // starts watching (replacing any earlier watch of this window) and returns what is on disk now
     unwatch(): Promise<void>; // always resolves
     onChanged(cb: (change: ProjectChange) => void): () => void; // atelier.json changed on disk; returns unsubscribe
@@ -240,6 +274,32 @@ export type BrainEdit = z.input<typeof brainEditSchema>;
 export const projectsSaveBrainInputSchema = z
   .object({ projectPath: absolutePathSchema, brain: brainEditSchema })
   .strict();
+
+// ---- project edits ----
+
+/** The whole edit message may not be bigger than this (about 2 MB of text). */
+export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
+
+// `operations` stays unknown here on purpose: Zod would recurse into nested nodes before anything has checked their
+// depth. The edit engine validates each operation (and the depth) itself, with messages that name the operation.
+export const projectEditSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("board"),
+      boardId: z.string().min(1).max(1000),
+      operations: z.array(z.unknown()).min(1).max(BOARD_LIMITS.opsPerPatch),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("create-board"), kind: BoardKind, name: z.string().trim().min(1).max(BOARD_LIMITS.nameLength) })
+    .strict(),
+  z.object({ type: z.literal("add-link"), link: BoardLink }).strict(),
+  z.object({ type: z.literal("remove-link"), link: BoardLink }).strict(),
+]);
+/** What main hands the session after parsing: like ProjectEdit, but the operations are still unchecked. */
+export type ProjectEditInput = z.output<typeof projectEditSchema>;
+
+export const projectsEditInputSchema = z.object({ projectPath: absolutePathSchema, edit: projectEditSchema }).strict();
 
 /** Handlers with no input still reject stray arguments from the renderer. */
 export const noInputSchema = z.tuple([]);

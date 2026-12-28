@@ -9,6 +9,7 @@ import {
   noInputSchema,
   openExternalInputSchema,
   openProjectInputSchema,
+  projectsEditInputSchema,
   projectsSaveBrainInputSchema,
   type AuthStatus,
   signInInputSchema,
@@ -17,12 +18,17 @@ import {
   type ApiHealth,
   type ArtifactsList,
   type CreateProjectInput,
+  type EditHistory,
+  type EditResult,
   type LinkedArtifact,
   type OpenedProject,
   type ProjectChange,
   type RecentProject,
 } from "../shared/ipc.ts";
+import { guardEditInput } from "./edit-input.ts";
+import { BOARD_NAME_SENTENCE } from "./edit-messages.ts";
 import { LOCAL_ARTIFACT_MESSAGES } from "./local-artifacts.ts";
+import type { ProjectSessions } from "./project-session.ts";
 import type { ProjectWatcher } from "./project-watcher.ts";
 import { UserFacingError } from "./projects.ts";
 
@@ -83,6 +89,8 @@ export interface HandlerDeps {
   watchProject(path: string, onChange: (change: ProjectChange) => void): ProjectWatcher;
   /** Saves the person-edited part of the brain into the project's atelier.json and returns the saved project. */
   saveBrain(path: string, brain: z.output<typeof projectsSaveBrainInputSchema>["brain"]): Promise<Project>;
+  /** Edits, undo and redo of a project's boards, with the undo stacks kept in main. */
+  editing: ProjectSessions;
   /** Claude artifact links, stored in the project's own atelier.json (no account, no network). */
   artifacts: {
     list(path: string): Promise<ArtifactsList>;
@@ -155,6 +163,34 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
     if (!parsed.success) throw new UserFacingError("Check the brain details and try again");
     const { projectPath, brain } = parsed.data[0];
     return deps.saveBrain(projectPath, brain);
+  });
+
+  handle(CHANNELS.projectsEdit, async (_e, ...args): Promise<EditResult> => {
+    // Size, depth and shape first (iteratively), so nothing below ever recurses into something hostile.
+    const [message, ...rest] = args;
+    if (rest.length > 0) throw new UserFacingError("That edit isn't valid");
+    const parsed = projectsEditInputSchema.safeParse(guardEditInput(message));
+    if (!parsed.success) {
+      // The one thing a person types into an edit is a new board's name.
+      const badName = parsed.error.issues.some((i) => i.path.join(".") === "edit.name");
+      throw new UserFacingError(badName ? BOARD_NAME_SENTENCE : "That edit isn't valid");
+    }
+    return deps.editing.edit(parsed.data.projectPath, parsed.data.edit);
+  });
+
+  handle(CHANNELS.projectsUndo, async (_e, ...args): Promise<EditResult> => {
+    const [path] = z.tuple([openProjectInputSchema]).parse(args);
+    return deps.editing.undo(path);
+  });
+
+  handle(CHANNELS.projectsRedo, async (_e, ...args): Promise<EditResult> => {
+    const [path] = z.tuple([openProjectInputSchema]).parse(args);
+    return deps.editing.redo(path);
+  });
+
+  handle(CHANNELS.projectsHistory, async (_e, ...args): Promise<EditHistory> => {
+    const [path] = z.tuple([openProjectInputSchema]).parse(args);
+    return deps.editing.history(path);
   });
 
   handle(CHANNELS.projectsWatch, async (event, ...args) => {
