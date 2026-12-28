@@ -1,6 +1,6 @@
 # Plan 003: Canvas and board tools
 
-Status: milestone 1 done, milestone 2 in progress (started 2026-12-28). Organiser: Opus 5.6. Workers: Sonnet 5.5.
+Status: done (2026-12-28), both milestones. Not yet tried: a live Claude session choosing and calling the tools. Organiser: Opus 5.6. Workers: Sonnet 5.5.
 Follows plans 001 and 002; their hard rules still apply. Research behind it: `docs/research/design-canvas.md`.
 Task briefs, progress and handovers: Notion "Atelier — Canvas build", under the Design Doc. https://app.notion.com/p/444d786eea898173996aead356fa8cb5
 
@@ -131,3 +131,4 @@ After each task the organiser reads the diff and re-runs `pnpm typecheck` and `p
 
 - **Anthropic's terms** for third-party apps offering claude.ai sign-in. The sign-in screen is untouched; decide before any public release.
 - Whether the React Flow attribution should be hidden (with a subscription).
+- Whether agents may edit the project brain (tokens, rules). Today `get_brain` only reads; the person edits the brain in the app.
