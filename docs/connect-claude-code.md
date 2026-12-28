@@ -73,12 +73,17 @@ Then start Claude Code in that folder and type `/mcp`. The list should show `ate
 ## 5. Try it
 
 1. Make a copy of the sample project, so you do not change the repo. The steps are in [fixtures/README.md](../fixtures/README.md). The copy lives at `$env:TEMP\atelier-canvas-sample`.
-2. Connect that copy with step 3. PowerShell fills in `$env:TEMP` for you, so you can use `--project "$env:TEMP\atelier-canvas-sample"`.
+2. Connect that copy under its own name, `atelier-sample`, so it doesn't clash with a connection you already made. PowerShell fills in `$env:TEMP` for you:
+
+   ```powershell
+   claude mcp add --transport stdio --scope local atelier-sample -- node "<Atelier folder>\packages\mcp-server\dist\atelier-mcp.mjs" --project "$env:TEMP\atelier-canvas-sample"
+   ```
+
 3. Start Atelier from the repo root with `pnpm dev`. Sign in. Choose **Open an existing project** and pick the same folder.
 4. On the project home, click a board card, for example **Main screens**. You see its screens on the canvas. Scroll or drag to move around, use the **+** and **−** buttons to zoom, and click a screen or a part of it to see its details on the right.
-5. Keep Atelier open. Start Claude Code in the folder where you ran step 3, and try one of these. The second one fits the sample project. Change it to match your own.
+5. Keep Atelier open. Start Claude Code in the folder where you ran the command above, and try one of these. The second one fits the sample project. Change it to match your own.
 
-- *"Use the atelier tools to list the boards in my project and tell me what is on each."* This only reads.
+- *"Use the atelier-sample tools to list the boards in my project and tell me what is on each."* This only reads.
 - *"On the Main screens board, change the text 'See sailings' on the Home screen to 'Show times'."* Watch the text change on the canvas.
 - *"Read the project brain. Then create a new screens board called Help with two phone screens that use the project's colours and type."* A new card appears in the Boards list on the project home.
 
