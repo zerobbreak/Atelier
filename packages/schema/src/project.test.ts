@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BoardPosition,
   Project,
   TokenRef,
   createEmptyProject,
@@ -248,5 +249,65 @@ describe("project artifacts", () => {
     ]) {
       expect(Project.safeParse({ ...base, artifacts: [bad] }).success).toBe(false);
     }
+  });
+});
+
+describe("board layout (artboard positions)", () => {
+  const withLayout = (layout: unknown) => {
+    const p = fullProject();
+    return { ...p, boards: [{ ...p.boards[0]!, layout }] };
+  };
+
+  it("a project without layout parses to exactly the same object as before", () => {
+    const p = fullProject();
+    expect("layout" in p.boards[0]!).toBe(false);
+    const parsed = Project.parse(JSON.parse(JSON.stringify(p)));
+    expect(parsed).toEqual(p);
+    expect("layout" in parsed.boards[0]!).toBe(false);
+    expect(parsed.schemaVersion).toBe(1);
+  });
+
+  it("accepts positions, including negatives and the limits", () => {
+    const r = Project.safeParse(withLayout({ n2: { x: -1_000_000, y: 1_000_000 }, n3: { x: 12.5, y: -0.25 } }));
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.boards[0]!.layout).toEqual({ n2: { x: -1_000_000, y: 1_000_000 }, n3: { x: 12.5, y: -0.25 } });
+  });
+
+  it("accepts ids that match no node, and an empty layout", () => {
+    expect(Project.safeParse(withLayout({ nope: { x: 0, y: 0 } })).success).toBe(true);
+    expect(Project.safeParse(withLayout({})).success).toBe(true);
+  });
+
+  it("round-trips through parseProjectJson", () => {
+    const r = parseProjectJson(JSON.stringify(withLayout({ n2: { x: 1, y: 2 } })));
+    expect(r.ok).toBe(true);
+  });
+
+  it("rejects non-finite, out-of-range, missing and non-number coordinates", () => {
+    for (const bad of [
+      { x: Number.POSITIVE_INFINITY, y: 0 },
+      { x: 0, y: Number.NEGATIVE_INFINITY },
+      { x: Number.NaN, y: 0 },
+      { x: 1_000_001, y: 0 },
+      { x: 0, y: -1_000_001 },
+      { x: 1 },
+      { y: 1 },
+      { x: "1", y: 2 },
+      { x: null, y: 2 },
+    ]) {
+      expect(Project.safeParse(withLayout({ n2: bad })).success).toBe(false);
+    }
+  });
+
+  it("rejects extra keys on a position and a non-object layout", () => {
+    expect(Project.safeParse(withLayout({ n2: { x: 0, y: 0, z: 1 } })).success).toBe(false);
+    expect(Project.safeParse(withLayout([{ x: 0, y: 0 }])).success).toBe(false);
+    expect(Project.safeParse(withLayout("nope")).success).toBe(false);
+    expect(Project.safeParse(withLayout({ n2: [0, 0] })).success).toBe(false);
+  });
+
+  it("exports BoardPosition", () => {
+    expect(BoardPosition.safeParse({ x: 1, y: 2 }).success).toBe(true);
+    expect(BoardPosition.safeParse({ x: 1, y: 2, w: 3 }).success).toBe(false);
   });
 });

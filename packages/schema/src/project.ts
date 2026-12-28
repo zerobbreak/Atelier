@@ -123,6 +123,18 @@ const PartialNode: z.ZodType<Partial<Node>> = NodeObject.partial().strict();
 
 export const Node: z.ZodType<Node> = NodeObject;
 
+/** Largest absolute coordinate an artboard position may have. */
+export const MAX_BOARD_COORDINATE = 1_000_000;
+
+/** Where an artboard sits on the canvas. Kept out of `Node` so placement never reaches exported code. */
+export const BoardPosition = z
+  .object({
+    x: z.number().finite().min(-MAX_BOARD_COORDINATE).max(MAX_BOARD_COORDINATE),
+    y: z.number().finite().min(-MAX_BOARD_COORDINATE).max(MAX_BOARD_COORDINATE),
+  })
+  .strict();
+export type BoardPosition = z.infer<typeof BoardPosition>;
+
 export const Board = z
   .object({
     id: z.string(),
@@ -130,6 +142,8 @@ export const Board = z
     name: z.string(),
     root: Node,
     chatIds: z.array(z.string()),
+    // Optional so files written before the canvas existed still open unchanged. Keys are node ids; unknown ids are ignored.
+    layout: z.record(z.string(), BoardPosition).optional(),
   })
   .strict();
 export type Board = z.infer<typeof Board>;
