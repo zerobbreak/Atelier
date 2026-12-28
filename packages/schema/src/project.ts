@@ -255,7 +255,7 @@ export function projectFolderName(name: string, id: string): string {
 export const MAX_NODE_DEPTH = 64;
 
 /** Iterative (stack-safe) max depth of any node tree reachable from `value`; walks children, states and responsive. */
-function nodeDepthExceeds(value: unknown, max: number): boolean {
+export function nodeDepthExceeds(value: unknown, max: number): boolean {
   const boards = (value as { boards?: unknown } | null)?.boards;
   if (!Array.isArray(boards)) return false;
   const stack: Array<[unknown, number]> = [];
