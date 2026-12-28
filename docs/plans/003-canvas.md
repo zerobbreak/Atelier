@@ -1,6 +1,6 @@
 # Plan 003: Canvas and board tools
 
-Status: in progress (started 2026-12-28). Organiser: Opus 5.6. Workers: Sonnet 5.5.
+Status: milestone 1 done, milestone 2 in progress (started 2026-12-28). Organiser: Opus 5.6. Workers: Sonnet 5.5.
 Follows plans 001 and 002; their hard rules still apply. Research behind it: `docs/research/design-canvas.md`.
 Task briefs, progress and handovers: Notion "Atelier — Canvas build", under the Design Doc. https://app.notion.com/p/444d786eea898173996aead356fa8cb5
 
@@ -81,8 +81,8 @@ Main watches the project **folder** (an atomic save replaces the file, so watchi
 
 ### Safe writes (milestone 2)
 
-- **One writer at a time, across processes:** a lock file next to `atelier.json`, taken with an exclusive create, with a timeout and recovery from a crashed owner.
-- **No lost updates:** every read returns a `revision` (a hash of the file's bytes). MCP writes must send the revision they read; a different one on disk is refused with "read the board again". The bytes are compared once more just before the rename, which narrows the window for a program that ignores the lock (a text editor).
+- **One writer at a time, across processes:** a lock file next to `atelier.json`, taken with an exclusive create, with a timeout and recovery from a crashed owner. The writer checks that the lock is still its own just before the rename.
+- **No lost updates:** every read returns a `revision` (a hash of the file's bytes). `patch_board` must send the revision it read (`create_board` only adds, so it needs none); a different one on disk is refused with "read the board again". The bytes are compared once more just before the rename, which narrows the window for a program that ignores the lock (a text editor).
 - **Never half-written:** write a temp file, then rename.
 - **Nothing invalid:** the whole project is validated before the write. A batch of operations applies completely or not at all.
 
@@ -91,6 +91,7 @@ Main watches the project **folder** (an atomic save replaces the file, so watchi
 - **stdio**, started by Claude Code with `--project <folder>`. See decision D4.
 - Tools take no paths, so an agent can only touch the project the person connected.
 - Tools: `list_boards`, `get_brain`, `get_board`, `create_board`, `patch_board`. No delete-board tool.
+- `get_board` returns an outline for a big board and full detail for one node at a time, because Claude Code moves results over 50,000 characters into a file.
 
 ## Tasks
 
@@ -106,9 +107,9 @@ Main watches the project **folder** (an atomic save replaces the file, so watchi
 | T8 | MCP server | Sonnet 5.5 | `packages/mcp-server/**`, lockfile | T6, T7 | A real MCP client drives the built server over stdio |
 | T9 | Connect guide and README | Sonnet 5.5 | `docs/connect-claude-code.md`, `README.md` | T8 | Commands match the built server; organiser runs them against a throwaway config |
 
-Parallel: T2, T3 and T4 together; T6 and T7 together. Everything else is sequential.
+Parallel: T2, T3 and T4. Everything else is sequential; T6 and T7 could overlap, but the computer is short of memory.
 
-After each task the organiser reads the diff and re-runs `pnpm typecheck` and `pnpm test`, then commits locally. End of each milestone: `pnpm build`; milestone 1 also runs the app.
+After each task the organiser reads the diff and re-runs `pnpm typecheck` and `pnpm test`, then commits locally. End of each milestone: `pnpm build`; milestone 1 also runs the app. On a computer short of memory, run suites one at a time with `--maxWorkers=1`.
 
 ## Decision log
 
@@ -122,6 +123,9 @@ After each task the organiser reads the diff and re-runs `pnpm typecheck` and `p
 | D6 | Click selects the deepest node; Escape goes to its parent; the inspector lists the path and children | Simplest to discover, and reachable from the keyboard. Research suggested outer-first with double-click, which suits an editor more |
 | D7 | Milestone 1 has no artboard dragging | Read-only means the canvas never writes the file |
 | D8 | The React Flow attribution link stays visible | The maintainers ask people who hide it to subscribe |
+| D9 | MCP SDK v2 (`@modelcontextprotocol/server`), tested with a v1 client too | v2 is the stable line and replaces v1; the older client shows that other clients can connect |
+| D10 | `get_board` gives an outline for big boards | The sample's main board is about 145,000 characters as JSON |
+| D11 | `create_board` needs no revision, `patch_board` does | Creating only adds, so it can't overwrite anyone's work |
 
 ## Open decisions for the user
 
