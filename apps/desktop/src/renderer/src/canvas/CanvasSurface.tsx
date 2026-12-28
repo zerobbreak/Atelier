@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import { ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import type { Board, Node, Theme } from "@atelier/schema";
+import { ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@xyflow/react";
+import type { Board, Node } from "@atelier/schema";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
 import { CanvasBus, CanvasBusContext } from "./bus.ts";
@@ -12,21 +12,95 @@ import { domIdOf, findByDomId, selectionFor } from "./selection.ts";
 import type { Located, Selection } from "./selection.ts";
 import type { RenderContext } from "./render/index.ts";
 import { CLICK_SLOP_PX, FIT_OPTIONS, KEY_PAN_PX, viewDuration } from "./view.ts";
-import { ZoomBar } from "./ZoomBar.tsx";
+
+export type CanvasViewport = { x: number; y: number; zoom: number };
+
+/** What the toolbar and the keys can ask of one canvas. */
+export type CanvasController = {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  zoomTo: (zoom: number) => void;
+  /** Fits every artboard, or just the artboard at that position. */
+  fit: (artboardIndex?: number) => void;
+  /** Moves keyboard focus onto the canvas itself. */
+  focus: () => void;
+};
 
 type SurfaceProps = {
   board: Board;
   artboards: Node[];
   ctx: RenderContext;
-  onTheme: (theme: Theme) => void;
   located: Located | null;
   onSelect: (selection: Selection | null) => void;
   onMeasured: (size: MeasuredSize | null) => void;
+  /** Hand tool (or Space held): a drag always pans and a click selects nothing. */
+  handMode?: boolean;
+  /** Where the view was left last time. With none, the artboards are fitted once they are measured. */
+  initialViewport?: CanvasViewport | null;
+  onViewport?: (viewport: CanvasViewport) => void;
+  /** Called with the controller when the canvas is ready, and with null when it goes. */
+  onController?: (controller: CanvasController | null) => void;
+  /** The pointer went down inside this canvas (so a split view can move focus here). */
+  onActivate?: () => void;
+  /** Name for the canvas group; says which board it shows. */
+  label?: string;
 };
 
-function Surface({ board, artboards, ctx, onTheme, located, onSelect, onMeasured }: SurfaceProps) {
+const DOT = "#e4e0d5";
+const GRID = 24;
+
+/** The dot grid: dots keep their size at every zoom, and move with the pan. */
+function Grid() {
+  const x = useViewportStore((s) => s.transform[0]);
+  const y = useViewportStore((s) => s.transform[1]);
+  const mod = (n: number) => (Number.isFinite(n) ? ((n % GRID) + GRID) % GRID : 0);
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="canvas-grid"
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: -1,
+        pointerEvents: "none",
+        backgroundImage: `radial-gradient(${DOT} 1px, transparent 1px)`,
+        backgroundSize: `${GRID}px ${GRID}px`,
+        backgroundPosition: `${mod(x)}px ${mod(y)}px`,
+      }}
+    />
+  );
+}
+
+/** Tells the workspace where the view is, so it can show the zoom and remember it. */
+function ViewportReporter({ onViewport }: { onViewport: (viewport: CanvasViewport) => void }) {
+  const x = useViewportStore((s) => s.transform[0]);
+  const y = useViewportStore((s) => s.transform[1]);
+  const zoom = useViewportStore((s) => s.transform[2]);
+  useEffect(() => {
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(zoom)) onViewport({ x, y, zoom });
+  }, [x, y, zoom, onViewport]);
+  return null;
+}
+
+function Surface({
+  board,
+  artboards,
+  ctx,
+  located,
+  onSelect,
+  onMeasured,
+  handMode = false,
+  initialViewport = null,
+  onViewport,
+  onController,
+  onActivate,
+  label = "Board canvas",
+}: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
-  const { zoomIn, zoomOut, getViewport, setViewport, fitView } = useReactFlow();
+  const surface = useRef<HTMLDivElement>(null);
+  const { zoomIn, zoomOut, zoomTo, getViewport, setViewport, fitView } = useReactFlow();
+  // Read once: where the view starts. Later changes to the prop never move it.
+  const [startAt] = useState(initialViewport);
   const [widths, setWidths] = useState<Record<string, number>>({});
   // What React Flow measured for each artboard. New node objects carry it, or React Flow would hide them until measured again.
   const measuredBy = useRef(new Map<string, { width: number; height: number }>());
@@ -89,6 +163,7 @@ function Surface({ board, artboards, ctx, onTheme, located, onSelect, onMeasured
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const dragged = moved(event);
     pressed.current = null;
+    if (handMode) return; // the hand only moves the view
     if (dragged || !(event.target instanceof Element)) return; // a pan is not a click
     const target = event.target;
     if (target.closest(".react-flow__attribution")) return;
@@ -131,7 +206,29 @@ function Surface({ board, artboards, ctx, onTheme, located, onSelect, onMeasured
 
   const onPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
     pressed.current = { x: event.clientX, y: event.clientY };
+    onActivate?.();
   };
+
+  // The controller for the toolbar and the keys. It always acts on the latest view.
+  const artboardsRef = useRef(artboards);
+  artboardsRef.current = artboards;
+  const duration = useRef(0);
+  duration.current = viewDuration();
+  useEffect(() => {
+    if (!onController) return;
+    onController({
+      zoomIn: () => void zoomIn({ duration: duration.current }),
+      zoomOut: () => void zoomOut({ duration: duration.current }),
+      zoomTo: (zoom) => void zoomTo(zoom, { duration: duration.current }),
+      fit: (artboardIndex) => {
+        const artboard = artboardIndex === undefined ? undefined : artboardsRef.current[artboardIndex];
+        const nodes = artboard && artboardIndex !== undefined ? [{ id: flowNodeId(artboardIndex, String(artboard.id)) }] : undefined;
+        void fitView({ ...FIT_OPTIONS, ...(nodes ? { nodes } : {}), duration: duration.current });
+      },
+      focus: () => surface.current?.focus({ preventScroll: true }),
+    });
+    return () => onController(null);
+  }, [onController, zoomIn, zoomOut, zoomTo, fitView]);
 
   // With the canvas itself focused: arrows pan, + and - zoom, 0 fits everything.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -177,13 +274,14 @@ function Surface({ board, artboards, ctx, onTheme, located, onSelect, onMeasured
 
   return (
     <CanvasBusContext.Provider value={bus}>
-      <div className="relative h-full min-h-0 flex-1 bg-canvas">
+      <div className="relative h-full min-h-0 min-w-0 flex-1 bg-ground">
         <div
+          ref={surface}
           role="group"
-          aria-label="Board canvas. Arrow keys move the view, plus and minus zoom, 0 fits every artboard."
+          aria-label={`${label}. Arrow keys move the view, plus and minus zoom, 0 fits every artboard.`}
           tabIndex={0}
           data-testid="canvas-surface"
-          className="atelier-canvas absolute inset-0"
+          className={`atelier-canvas absolute inset-0 ${handMode ? "atelier-hand" : ""}`}
           onPointerDownCapture={onPointerDownCapture}
           onClickCapture={onClickCapture}
           onClick={onClick}
@@ -206,20 +304,22 @@ function Surface({ board, artboards, ctx, onTheme, located, onSelect, onMeasured
             selectionKeyCode={null}
             multiSelectionKeyCode={null}
             // React Flow fits once, when the artboards are first measured; a reload never moves the view again.
-            fitView
+            // A view that was remembered is used as it was.
+            fitView={startAt === null}
             fitViewOptions={FIT_OPTIONS}
-            defaultViewport={{ x: 40, y: 80, zoom: 1 }}
+            defaultViewport={startAt ?? { x: 40, y: 80, zoom: 1 }}
           >
+            <Grid />
             <Outline target={target} revision={ctx} onMeasured={onMeasured} />
+            {onViewport ? <ViewportReporter onViewport={onViewport} /> : null}
           </ReactFlow>
         </div>
-        <ZoomBar theme={ctx.theme} onTheme={onTheme} />
       </div>
     </CanvasBusContext.Provider>
   );
 }
 
-/** The pan-and-zoom surface with one node per artboard, the selection outline and the view controls. */
+/** The pan-and-zoom surface with one node per artboard and the selection outline. The toolbar is the workspace's. */
 export function CanvasSurface(props: SurfaceProps) {
   return (
     <ReactFlowProvider>

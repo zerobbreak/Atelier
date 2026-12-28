@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useLayoutEffect, useMemo } from "react";
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useViewportStore } from "@xyflow/react";
 import type { Node as FlowNode, NodeProps } from "@xyflow/react";
 import type { Node } from "@atelier/schema";
@@ -15,22 +15,29 @@ export const LABEL_ATTR = "data-artboard-label";
 /** Attribute on the element that holds the rendered artboard. The value is the React Flow id. */
 export const BODY_ATTR = "data-artboard-key";
 
+/** A size to show: the number in the file when there is one, else what was measured, else nothing. */
+function dimension(stored: unknown, measured: number | null): number | null {
+  if (typeof stored === "number" && Number.isFinite(stored) && stored > 0) return Math.round(stored);
+  return measured !== null && measured > 0 ? Math.round(measured) : null;
+}
+
 /**
- * The name above an artboard, kept the same size on screen at every zoom: the box is scaled by 1/zoom and made
- * zoom times as wide, so it still lines up with the artboard's edge. It is its own component so that a zoom
- * re-renders this label and nothing else.
+ * The name above an artboard, then its size in muted text, kept the same size on screen at every zoom: the box
+ * is scaled by 1/zoom and made zoom times as wide, so it still lines up with the artboard's edge. It is its own
+ * component so that a zoom re-renders this label and nothing else.
  */
-function ArtboardLabel({ id, name }: { id: string; name: string }) {
+function ArtboardLabel({ id, name, size }: { id: string; name: string; size: string | null }) {
   const zoom = useViewportStore((s) => s.transform[2]);
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return (
     <div
       aria-hidden="true"
       {...{ [LABEL_ATTR]: id }}
-      className="absolute bottom-full left-0 cursor-default truncate pb-1.5 text-[13px] leading-4 font-medium text-ink-muted"
+      className="absolute bottom-full left-0 cursor-default truncate pb-1.5 text-[12px] leading-4"
       style={{ width: `${z * 100}%`, transform: `scale(${1 / z})`, transformOrigin: "left bottom" }}
     >
-      {name}
+      <span className="font-medium text-ink">{name}</span>
+      {size !== null ? <span className="text-ink-muted"> · {size}</span> : null}
     </div>
   );
 }
@@ -43,14 +50,40 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const bus = useContext(CanvasBusContext);
   const { node, ctx } = data;
   const element = useMemo(() => renderArtboard(node, ctx), [node, ctx]);
-  const body = useCallback((el: HTMLDivElement | null) => bus?.setBody(id, el), [bus, id]);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [drawn, setDrawn] = useState<{ w: number; h: number } | null>(null);
+  const body = useCallback(
+    (el: HTMLDivElement | null) => {
+      bodyRef.current = el;
+      bus?.setBody(id, el);
+    },
+    [bus, id],
+  );
   // After the DOM has been written: whatever is outlined may have moved or changed size.
   useLayoutEffect(() => {
     bus?.notify();
   }, [bus, element]);
+  // Fits to content, so the size shown beside the name comes from the drawn artboard.
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const read = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      setDrawn((prev) => (prev !== null && prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [element]);
+  const stored = typeof node.size === "object" && node.size !== null ? (node.size as { w?: unknown; h?: unknown }) : {};
+  const w = dimension(stored.w, drawn?.w ?? null);
+  const h = dimension(stored.h, drawn?.h ?? null);
   return (
     <>
-      <ArtboardLabel id={id} name={labelFor(node)} />
+      <ArtboardLabel id={id} name={labelFor(node)} size={w !== null && h !== null ? `${w} × ${h}` : null} />
       <div ref={body} {...{ [BODY_ATTR]: id }}>
         {element}
       </div>

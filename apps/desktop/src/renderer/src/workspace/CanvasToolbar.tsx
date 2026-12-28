@@ -1,0 +1,152 @@
+import type { Theme } from "@atelier/schema";
+import { useRef } from "react";
+import { MinusIcon, PlusSmallIcon, RedoIcon, UndoIcon } from "../components/icons.tsx";
+import { KEY_MAP, withKeys } from "./keymap.ts";
+import { useWheelToScroll } from "./useWheelToScroll.ts";
+
+const iconButton = "flex size-8 shrink-0 items-center justify-center rounded-control";
+const WAITING = "Editing comes next";
+
+/** The segmented control used for Single | Split and Light | Dark: 26px buttons in a 2px frame. */
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string; disabledReason?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <span role="group" aria-label={label} className="flex shrink-0 rounded-control border border-line bg-ground p-0.5">
+      {options.map((option) => {
+        const on = option.value === value;
+        const disabled = option.disabledReason !== undefined;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={on}
+            aria-disabled={disabled ? "true" : undefined}
+            title={option.disabledReason}
+            onClick={() => {
+              if (!disabled) onChange(option.value);
+            }}
+            className={`h-[26px] rounded-md px-2.5 text-[12px] font-medium ${
+              on ? "bg-ink text-white" : "text-ink"
+            } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * The bar above the canvas, 40px: undo and redo (disabled until editing exists), zoom out, the zoom level
+ * (a click sets 100%), zoom in, Fit, and the Light | Dark switch for the design itself (not the app).
+ */
+export function CanvasToolbar({
+  zoomPercent,
+  onZoomIn,
+  onZoomOut,
+  onZoom100,
+  onFit,
+  theme,
+  onTheme,
+  viewDisabledReason,
+}: {
+  zoomPercent: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onZoom100: () => void;
+  onFit: () => void;
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
+  /** Set when there is nothing to zoom (an empty board): the view buttons then say why they do nothing. */
+  viewDisabledReason?: string;
+}) {
+  const disabledBtn = `${iconButton} cursor-not-allowed text-ink opacity-40`;
+  const stuck = viewDisabledReason !== undefined;
+  const live = stuck ? disabledBtn : `${iconButton} cursor-pointer text-ink hover:bg-ground`;
+  const bar = useRef<HTMLDivElement>(null);
+  useWheelToScroll(bar);
+  /** Handlers and attributes shared by the four view buttons. */
+  const view = (action: () => void, title: string) => ({
+    title: stuck ? `${title}: ${viewDisabledReason}` : title,
+    "aria-disabled": stuck ? ("true" as const) : undefined,
+    onClick: () => {
+      if (!stuck) action();
+    },
+  });
+  return (
+    <div ref={bar} role="toolbar" aria-label="Canvas view" className="atelier-hide-scrollbar @container flex h-10 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line bg-surface px-2">
+      <button
+        type="button"
+        aria-label={withKeys("undo")}
+        aria-disabled="true"
+        title={`${withKeys("undo")}: ${WAITING}`}
+        onClick={(event) => event.preventDefault()}
+        className={disabledBtn}
+      >
+        <UndoIcon />
+      </button>
+      <button
+        type="button"
+        aria-label={withKeys("redo")}
+        aria-disabled="true"
+        title={`${withKeys("redo")}: ${WAITING}`}
+        onClick={(event) => event.preventDefault()}
+        className={disabledBtn}
+      >
+        <RedoIcon />
+      </button>
+      <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
+      <span className="hidden min-w-0 truncate px-1.5 text-[13px] text-ink-muted @[640px]:block" title="Edits aren't tracked yet">
+        History: not tracked yet
+      </span>
+      <div className="min-w-0 flex-1" />
+      <button type="button" aria-label={withKeys("zoom-out")} {...view(onZoomOut, withKeys("zoom-out"))} className={live}>
+        <MinusIcon />
+      </button>
+      <button
+        type="button"
+        aria-label={`Zoom level, ${zoomPercent} percent. Click for 100 percent`}
+        {...view(onZoom100, withKeys("zoom-100"))}
+        className={`h-8 min-w-14 shrink-0 rounded-control border border-line bg-surface px-2 text-[13px] font-medium text-ink tabular-nums ${
+          stuck ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-ground"
+        }`}
+      >
+        {zoomPercent}%
+      </button>
+      <button type="button" aria-label={withKeys("zoom-in")} {...view(onZoomIn, withKeys("zoom-in"))} className={live}>
+        <PlusSmallIcon />
+      </button>
+      <button
+        type="button"
+        aria-label={withKeys("fit")}
+        {...view(onFit, withKeys("fit"))}
+        className={`ml-1 flex h-8 shrink-0 items-center rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink ${
+          stuck ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-ground"
+        }`}
+      >
+        Fit
+        <kbd className="ml-1.5 hidden font-sans text-[12px] font-normal text-ink-muted @[480px]:inline">{KEY_MAP.fit.keys.replace("+", " ")}</kbd>
+      </button>
+      <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
+      <Segmented
+        label="Design theme"
+        value={theme}
+        options={[
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+        onChange={onTheme}
+      />
+    </div>
+  );
+}

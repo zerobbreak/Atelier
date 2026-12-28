@@ -1,0 +1,160 @@
+import type { ReactNode } from "react";
+import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons.tsx";
+import { KEY_MAP } from "./keymap.ts";
+import type { KeyId } from "./keymap.ts";
+import type { LeftTab } from "./state.ts";
+
+/**
+ * A panel folded into a 40px strip: the expand button and the panel's name written down the side. The dark
+ * tooltip beside the button shows on hover and focus, as in the design.
+ */
+export function CollapsedStrip({
+  side,
+  panelLabel,
+  title,
+  keyId,
+  onExpand,
+}: {
+  side: "left" | "right";
+  /** "Layers", "Inspector": the name the button and the tooltip use. */
+  panelLabel: string;
+  /** The text written down the strip. */
+  title: string;
+  keyId: KeyId;
+  onExpand: () => void;
+}) {
+  const keys = KEY_MAP[keyId].keys;
+  return (
+    <div
+      role="region"
+      aria-label={`${panelLabel} (hidden)`}
+      className={`flex w-10 shrink-0 flex-col items-center bg-surface pt-1 ${side === "left" ? "border-r" : "border-l"} border-line`}
+    >
+      <div className="group relative">
+        <button
+          type="button"
+          aria-label={`Expand ${panelLabel.toLowerCase()} panel (${keys})`}
+          onClick={onExpand}
+          className="flex size-8 cursor-pointer items-center justify-center rounded-control text-ink hover:bg-ground"
+        >
+          {side === "left" ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+        </button>
+        <span
+          role="tooltip"
+          className={`pointer-events-none absolute top-1 z-30 hidden h-7 items-center gap-2 rounded-md bg-ink px-2.5 text-[12px] font-medium whitespace-nowrap text-white group-focus-within:flex group-hover:flex ${
+            side === "left" ? "left-full ml-1.5" : "right-full mr-1.5"
+          }`}
+        >
+          Expand {panelLabel.toLowerCase()}
+          <span className="text-line">{keys}</span>
+        </span>
+      </div>
+      <div className="mt-3 max-h-[calc(100%-56px)] overflow-hidden text-[12px] font-medium text-ink-muted [writing-mode:vertical-rl] whitespace-nowrap text-ellipsis">
+        {title}
+      </div>
+    </div>
+  );
+}
+
+const tabClass = (on: boolean) =>
+  `flex h-10 cursor-pointer items-center border-b-2 px-2.5 text-[13px] ${
+    on ? "border-accent font-semibold text-ink" : "border-transparent font-medium text-ink-muted hover:text-ink"
+  }`;
+
+/** The left panel, 248px: Layers and Assets tabs with a collapse button, and the slot below them. */
+export function LeftPanel({
+  tab,
+  onTab,
+  onCollapse,
+  layers,
+  assets,
+}: {
+  tab: LeftTab;
+  onTab: (tab: LeftTab) => void;
+  onCollapse: () => void;
+  layers: ReactNode;
+  assets: ReactNode;
+}) {
+  const keys = KEY_MAP["layers-panel"].keys;
+  return (
+    <aside aria-label="Layers and assets" className="flex w-[248px] shrink-0 flex-col border-r border-line bg-surface">
+      <div className="flex h-10 shrink-0 items-end border-b border-line pr-2 pl-2">
+        <div role="tablist" aria-label="Left panel" className="flex h-10 items-end">
+          {(["layers", "assets"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`left-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls="left-panel-body"
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => onTab(id)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  onTab(id === "layers" ? "assets" : "layers");
+                  requestAnimationFrame(() => document.getElementById(`left-tab-${id === "layers" ? "assets" : "layers"}`)?.focus());
+                }
+              }}
+              className={tabClass(tab === id)}
+            >
+              {id === "layers" ? "Layers" : "Assets"}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1" />
+        <button
+          type="button"
+          aria-label={`Collapse layers panel (${keys})`}
+          title={`Collapse layers panel (${keys})`}
+          onClick={onCollapse}
+          className="mb-1 flex size-8 cursor-pointer items-center justify-center rounded-control text-ink-muted hover:bg-ground hover:text-ink"
+        >
+          <ChevronLeftIcon />
+        </button>
+      </div>
+      <div
+        id="left-panel-body"
+        role="tabpanel"
+        aria-labelledby={`left-tab-${tab}`}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        {tab === "layers" ? layers : assets}
+      </div>
+    </aside>
+  );
+}
+
+/** The inspector's frame, 328px and full height below the header: a 40px top row and the slot below it. */
+export function InspectorFrame({ onCollapse, children }: { onCollapse: () => void; children: ReactNode }) {
+  const keys = KEY_MAP["inspector-panel"].keys;
+  return (
+    <aside aria-label="Inspector" className="flex w-[328px] shrink-0 flex-col border-l border-line bg-surface">
+      <div className="flex shrink-0 border-b border-line">
+        <div role="tablist" aria-label="Inspector sections" className="flex h-10 flex-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            className="flex flex-1 items-center justify-center border-b-2 border-accent text-[13px] font-semibold text-ink"
+          >
+            Design
+          </button>
+        </div>
+        <button
+          type="button"
+          aria-label={`Collapse inspector (${keys})`}
+          title={`Collapse inspector (${keys})`}
+          onClick={onCollapse}
+          className="flex size-10 shrink-0 cursor-pointer items-center justify-center border-l border-line text-ink-muted hover:bg-ground hover:text-ink"
+        >
+          <ChevronRightIcon />
+        </button>
+      </div>
+      <div role="tabpanel" className="flex min-h-0 flex-1 flex-col">
+        {children}
+      </div>
+    </aside>
+  );
+}

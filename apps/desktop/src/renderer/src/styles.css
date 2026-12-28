@@ -24,6 +24,10 @@
 
   --radius-control: 8px;
   --radius-card: 12px;
+
+  /* Menus and cards that float over the workspace. */
+  --shadow-float: 0 6px 18px rgb(29 28 25 / 0.14);
+  --shadow-menu: 0 12px 32px rgb(29 28 25 / 0.2);
 }
 
 html,
@@ -65,11 +69,22 @@ body {
   width: auto;
   cursor: inherit;
 }
-.atelier-canvas .react-flow__pane {
-  cursor: grab;
+/* The grid sits behind the nodes (z-index -1), so the canvas needs its own stacking context. */
+.atelier-canvas {
+  isolation: isolate;
 }
-.atelier-canvas .react-flow__pane.dragging {
-  cursor: grabbing;
+.atelier-canvas .react-flow__pane {
+  cursor: default;
+}
+/* The hand tool (or Space held): everything on the canvas drags the view. */
+.atelier-hand .react-flow__pane,
+.atelier-hand .react-flow__node,
+.atelier-hand .react-flow__node * {
+  cursor: grab !important;
+}
+.atelier-hand .react-flow__pane.dragging,
+.atelier-hand .react-flow__pane.dragging ~ .react-flow__viewport * {
+  cursor: grabbing !important;
 }
 .atelier-canvas .react-flow__attribution {
   background: rgb(255 255 255 / 0.7);
@@ -81,4 +96,17 @@ body {
 /* The canvas group is focusable for keyboard pan and zoom; show it as an inset ring so it isn't clipped. */
 .atelier-canvas:focus-visible {
   outline-offset: -2px;
+}
+
+/* Bars that scroll sideways when the window is narrow (the tabs, the canvas toolbar, the tool strip). The wheel
+   moves them (see useWheelToScroll), so the scrollbar itself would only crowd them. */
+.atelier-hide-scrollbar {
+  scrollbar-width: none;
+}
+.atelier-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+/* The panes can be wider than the window in split view: that scrollbar stays visible, thin, because the canvas takes the wheel. */
+.atelier-thin-scrollbar {
+  scrollbar-width: thin;
 }

@@ -1,0 +1,507 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Board, Project, Theme } from "@atelier/schema";
+import { artboardsOf, walkNodes } from "@atelier/schema";
+import type { Account } from "../app/reducer.ts";
+import { FocusHeading } from "../components/FocusHeading.tsx";
+import { Rail } from "../components/Rail.tsx";
+import { btnSecondary } from "../components/ui.ts";
+import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
+import { IssueBanner } from "../canvas/IssueBanner.tsx";
+import type { MeasuredSize } from "../canvas/Outline.tsx";
+import type { RenderContext } from "../canvas/render/index.ts";
+import { isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
+import type { Selection } from "../canvas/selection.ts";
+import { AllBoardsMenu } from "./AllBoardsMenu.tsx";
+import { AssetsPanel } from "./AssetsPanel.tsx";
+import { CanvasToolbar, Segmented } from "./CanvasToolbar.tsx";
+import { WorkspaceHeader } from "./Header.tsx";
+import { InspectorPanel } from "./InspectorPanel.tsx";
+import { LayersPanel } from "./LayersPanel.tsx";
+import { boardTitle, Pane } from "./Pane.tsx";
+import type { PaneModel } from "./Pane.tsx";
+import { CollapsedStrip, InspectorFrame, LeftPanel } from "./Panels.tsx";
+import { QuickJump } from "./QuickJump.tsx";
+import type { JumpResult } from "./QuickJump.tsx";
+import { Separator } from "./Separator.tsx";
+import { TabBar } from "./TabBar.tsx";
+import type { BoardTab } from "./TabBar.tsx";
+import { ToolStrip } from "./ToolStrip.tsx";
+import { own, visibleBoardIds } from "./state.ts";
+import type { PaneIndex } from "./state.ts";
+import { useWorkspace } from "./useWorkspace.ts";
+import { useWorkspaceKeys } from "./useWorkspaceKeys.ts";
+import { KEY_MAP } from "./keymap.ts";
+
+const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
+
+function countOf(board: Board): number {
+  return isEmptyRoot(board.root) ? 0 : artboardsOf(board).length;
+}
+
+function modelFor(board: Board | undefined, selection: Selection | null): (PaneModel & { layerCount: number }) | null {
+  if (board === undefined) return null;
+  const empty = isEmptyRoot(board.root);
+  const artboards = empty ? [] : artboardsOf(board);
+  let layerCount = 0;
+  for (const artboard of artboards) for (const _ of walkNodes(artboard)) layerCount++;
+  return { board, artboards, empty, located: locate(artboards, selection), layerCount };
+}
+
+/**
+ * The board workspace: header, tabs, tools, layers, one or two canvases, and the inspector. The boards open in it,
+ * the layout and what is collapsed are remembered per project on this computer (never in atelier.json). It is not
+ * keyed by board, so switching tabs keeps the panels, the open tabs and each board's own view.
+ */
+export function Workspace({
+  project,
+  account,
+  boardId,
+  issue,
+  onSwitch,
+  onBack,
+  onFocusBoard,
+}: {
+  project: Project;
+  account: Account;
+  /** The focused board, as the app knows it. */
+  boardId: string;
+  issue: string | null;
+  /** Back to the project list. */
+  onSwitch: () => void;
+  /** Back to Project home. */
+  onBack: () => void;
+  /** The focused board changed here; the app keeps it as the screen's current board. */
+  onFocusBoard: (boardId: string) => void;
+}) {
+  const { state, dispatch, focusedId, viewportStore } = useWorkspace(project, boardId);
+  const [theme, setTheme] = useState<Theme>("light");
+  const [lost, setLost] = useState(false);
+  // Set when the board being looked at disappeared from the file and another open board took its place.
+  const [movedTo, setMovedTo] = useState<string | null>(null);
+  const [focusToken, setFocusToken] = useState(0);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [zooms, setZooms] = useState<[number, number]>([100, 100]);
+  const [measured, setMeasured] = useState<[MeasuredSize | null, MeasuredSize | null]>([null, null]);
+  const controllers = useRef<[CanvasController | null, CanvasController | null]>([null, null]);
+  const panesBox = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState<{ boardId: string; artboardIndex: number | null; n: number } | null>(null);
+
+  // The app follows the focused board; a board the app sets from outside becomes the focused one here.
+  const appBoardId = useRef(boardId);
+  appBoardId.current = boardId;
+  useEffect(() => {
+    if (focusedId !== appBoardId.current && project.boards.some((b) => b.id === focusedId)) onFocusBoard(focusedId);
+    // Only a change of the focused board is reported, so the other values are read, not depended on.
+  }, [focusedId]);
+  const lastFocused = useRef(focusedId);
+  useEffect(() => {
+    const before = lastFocused.current;
+    lastFocused.current = focusedId;
+    if (before === focusedId) return;
+    const stillThere = project.boards.some((b) => b.id === before);
+    const now = project.boards.find((b) => b.id === focusedId);
+    setMovedTo(!stillThere && now ? boardTitle(now) : null);
+  }, [focusedId]);
+  const lastProp = useRef(boardId);
+  useEffect(() => {
+    if (lastProp.current === boardId) return;
+    lastProp.current = boardId;
+    if (boardId !== focusedId && project.boards.some((b) => b.id === boardId)) dispatch({ type: "open-board", boardId });
+  }, [boardId]);
+
+  const boardsById = useMemo(() => {
+    const map = new Map<string, Board>();
+    for (const board of project.boards) if (!map.has(board.id)) map.set(board.id, board);
+    return map;
+  }, [project.boards]);
+
+  const visible = visibleBoardIds(state);
+  const split = state.layout === "split" && visible.length === 2 && boardsById.has(visible[1]!);
+  const focusIndex: PaneIndex = split ? state.focus : 0;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+
+  const board0 = boardsById.get(visible[0]!);
+  const board1 = split ? boardsById.get(visible[1]!) : undefined;
+  const selection0 = board0 ? (own(state.selections, board0.id) ?? null) : null;
+  const selection1 = board1 ? (own(state.selections, board1.id) ?? null) : null;
+  const model0 = useMemo(() => modelFor(board0, selection0), [board0, selection0]);
+  const model1 = useMemo(() => modelFor(board1, selection1), [board1, selection1]);
+  const models = [model0, model1] as const;
+  const focusedModel = models[focusIndex] ?? model0;
+
+  const tokens = project.brain.tokens;
+  const ctx = useMemo<RenderContext>(() => ({ tokens, theme }), [tokens, theme]);
+
+  // A selected node that a change to the file removed: clear it and say so.
+  useEffect(() => {
+    for (const [model, selection] of [
+      [model0, selection0],
+      [model1, selection1],
+    ] as const) {
+      if (model && selection !== null && model.located === null) {
+        dispatch({ type: "select", boardId: model.board.id, selection: null });
+        setLost(true);
+      }
+    }
+  }, [model0, model1, selection0, selection1, dispatch]);
+
+  const select = useCallback(
+    (id: string, selection: Selection | null, fromPanel = false) => {
+      dispatch({ type: "select", boardId: id, selection });
+      setLost(false);
+      setMovedTo(null);
+      if (fromPanel) setFocusToken((n) => n + 1);
+    },
+    [dispatch],
+  );
+
+  // After a jump to an artboard or a layer, the pane fits just that artboard, so what was found is in view. A jump to a
+  // board only opens it, and the view remembered for that board stays as it was.
+  useEffect(() => {
+    if (jump === null || jump.artboardIndex === null) return;
+    const artboardIndex = jump.artboardIndex;
+    const frame = requestAnimationFrame(() => {
+      const index = visibleRef.current.indexOf(jump.boardId);
+      controllers.current[index === -1 ? 0 : index]?.fit(artboardIndex);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jump]);
+
+  const onViewport = useCallback(
+    (id: string, viewport: CanvasViewport) => {
+      viewportStore.set(id, viewport);
+      const index = visibleRef.current.indexOf(id);
+      if (index === -1) return;
+      const percent = Math.round(viewport.zoom * 100);
+      setZooms((prev) => {
+        if (prev[index] === percent) return prev;
+        const next: [number, number] = [prev[0], prev[1]];
+        next[index] = percent;
+        return next;
+      });
+    },
+    [viewportStore],
+  );
+  const onController = useCallback((index: PaneIndex, controller: CanvasController | null) => {
+    controllers.current[index] = controller;
+  }, []);
+  const onMeasured = useCallback((index: PaneIndex, size: MeasuredSize | null) => {
+    setMeasured((prev) => {
+      const before = prev[index];
+      if (before === size || (before && size && before.w === size.w && before.h === size.h)) return prev;
+      const next: [MeasuredSize | null, MeasuredSize | null] = [prev[0], prev[1]];
+      next[index] = size;
+      return next;
+    });
+  }, []);
+  const onActivate = useCallback((index: PaneIndex) => dispatch({ type: "focus-pane", pane: index }), [dispatch]);
+  // A click that selects something in a pane also focuses that pane.
+  const onSelectFromCanvas = useCallback(
+    (id: string, selection: Selection | null) => {
+      const index = visibleRef.current.indexOf(id);
+      if (index === 0 || index === 1) dispatch({ type: "focus-pane", pane: index });
+      select(id, selection);
+    },
+    [select, dispatch],
+  );
+  const closePane = useCallback((pane: PaneIndex) => dispatch({ type: "close-pane", pane }), [dispatch]);
+  const swapPanes = useCallback(() => dispatch({ type: "swap-panes" }), [dispatch]);
+
+  const focused = () => controllers.current[focusIndex];
+  const allIds = project.boards.map((b) => b.id);
+
+  useWorkspaceKeys({
+    tool: (tool) => dispatch({ type: "set-tool", tool }),
+    toggleLayers: () => dispatch({ type: "toggle-layers" }),
+    toggleInspector: () => dispatch({ type: "toggle-inspector" }),
+    focusPane: (pane) => {
+      if (pane === 1 && !split) return;
+      dispatch({ type: "focus-pane", pane });
+      controllers.current[pane]?.focus();
+    },
+    search: () => setSearchOpen(true),
+    fit: () => focused()?.fit(),
+    zoom100: () => focused()?.zoomTo(1),
+    zoomIn: () => focused()?.zoomIn(),
+    zoomOut: () => focused()?.zoomOut(),
+    escape: () => {
+      const model = focusedModel;
+      if (model?.located) {
+        const { located, artboards } = model;
+        const parent = located.parent ? selectionFor(artboards, located.artboardIndex, located.parent) : null;
+        select(model.board.id, parent);
+        return true;
+      }
+      if (state.layersCollapsed && state.inspectorCollapsed) {
+        dispatch({ type: "show-panels" });
+        return true;
+      }
+      return false;
+    },
+    space: setSpaceHeld,
+  });
+
+  const tabs = useMemo<BoardTab[]>(
+    () =>
+      project.boards.map((b) => ({ id: b.id, name: boardTitle(b), kind: b.kind, count: countOf(b) })),
+    [project.boards],
+  );
+  const openTabs = useMemo(
+    () => state.tabs.map((id) => tabs.find((t) => t.id === id)).filter((t): t is BoardTab => t !== undefined),
+    [state.tabs, tabs],
+  );
+
+  const goTo = (result: JumpResult) => {
+    dispatch({ type: "open-board", boardId: result.boardId });
+    if (result.selection) select(result.boardId, result.selection);
+    setJump((j) => ({ boardId: result.boardId, artboardIndex: result.selection ? result.selection.artboardIndex : null, n: (j?.n ?? 0) + 1 }));
+  };
+
+  // ---- the board is gone from the project ----
+  if (board0 === undefined) {
+    // Another open tab is still there: the tabs are being tidied this very moment, so show nothing for one frame.
+    if (project.boards.some((b) => state.tabs.includes(b.id))) return null;
+    return (
+      <div className="flex h-full">
+        <Rail variant="workspace" homeCurrent={false} inactiveTitle="Coming soon" onHome={onBack} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <WorkspaceHeader
+            projectName={project.name}
+            context=""
+            account={account}
+            onHome={onBack}
+            onProjects={onSwitch}
+            onSearch={() => undefined}
+            searchReason="There is no board to search"
+          />
+          {issue !== null ? <IssueBanner message={issue} className="mx-8 mt-2" /> : null}
+          <div className="flex flex-1 items-center justify-center p-8">
+            <div className="max-w-[46ch]">
+              <FocusHeading className="text-[20px] leading-7 font-semibold">This board is no longer in the project</FocusHeading>
+              <p className="mt-1 text-[14px] leading-[22px] text-ink-muted">
+                atelier.json no longer has it. It may have been removed or renamed outside Atelier.
+              </p>
+              <button type="button" onClick={onBack} className={`${btnSecondary("lg")} mt-4`}>
+                Back to {project.name}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const focusBoard = (focusedModel ?? model0)!.board;
+  const located = focusedModel?.located ?? null;
+  const both = state.layersCollapsed && state.inspectorCollapsed;
+  const context =
+    split && board1
+      ? `${boardTitle(board0)} + ${boardTitle(board1)} · Split view`
+      : `${kindLabel(focusBoard.kind)} board${located ? ` · ${labelFor(located.artboard)}` : ""} · ${both ? "Focus mode" : "Editing"}`;
+  const announcement = lost
+    ? "The selected element is no longer on the board."
+    : movedTo !== null
+      ? `The board you were on is no longer in the project. Showing ${movedTo}.`
+      : located ? `Selected ${labelFor(located.node)}` : "";
+  const zoomPercent = zooms[focusIndex];
+  const handMode = state.tool === "hand" || spaceHeld;
+
+  const layers = (
+    <LayersPanel
+      board={focusBoard}
+      artboards={focusedModel?.artboards ?? []}
+      located={located}
+      onSelect={(selection) => select(focusBoard.id, selection)}
+    />
+  );
+  const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
+
+  return (
+    <div className="flex h-full overflow-hidden">
+      <Rail variant="workspace" homeCurrent={false} inactiveTitle="Coming soon" onHome={onBack} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <WorkspaceHeader
+          projectName={project.name}
+          context={context}
+          account={account}
+          onHome={onBack}
+          onProjects={onSwitch}
+          onSearch={() => setSearchOpen(true)}
+        />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <FocusHeading className="sr-only">{boardTitle(focusBoard)}</FocusHeading>
+            <p role="status" className="sr-only">
+              {announcement}
+            </p>
+            {issue !== null ? <IssueBanner message={issue} className="mx-4 my-2" /> : null}
+            <TabBar
+              tabs={openTabs}
+              activeId={focusBoard.id}
+              onSelect={(id) => dispatch({ type: "open-board", boardId: id })}
+              onClose={(id) => dispatch({ type: "close-tab", boardId: id })}
+            >
+              <AllBoardsMenu
+                boards={tabs}
+                openIds={state.tabs}
+                canSplit={project.boards.length > 1}
+                onOpen={(id, beside) => dispatch({ type: "open-board", boardId: id, beside })}
+              />
+              <Segmented
+                label="Board layout"
+                value={split ? "split" : "single"}
+                options={[
+                  { value: "single", label: "Single" },
+                  {
+                    value: "split",
+                    label: "Split",
+                    disabledReason: project.boards.length > 1 ? undefined : "Split view needs a second board",
+                  },
+                ]}
+                onChange={(layout) => dispatch({ type: "set-layout", layout, boardIds: allIds })}
+              />
+            </TabBar>
+            <div className="flex min-h-0 flex-1">
+              <ToolStrip tool={state.tool} onTool={(tool) => dispatch({ type: "set-tool", tool })} />
+              {state.layersCollapsed ? (
+                <CollapsedStrip
+                  side="left"
+                  panelLabel="Layers"
+                  title={layersTitle}
+                  keyId="layers-panel"
+                  onExpand={() => dispatch({ type: "toggle-layers" })}
+                />
+              ) : (
+                <LeftPanel
+                  tab={state.leftTab}
+                  onTab={(tab) => dispatch({ type: "set-left-tab", tab })}
+                  onCollapse={() => dispatch({ type: "toggle-layers" })}
+                  layers={layers}
+                  assets={<AssetsPanel project={project} board={focusBoard} />}
+                />
+              )}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <CanvasToolbar
+                  zoomPercent={zoomPercent}
+                  onZoomIn={() => focused()?.zoomIn()}
+                  onZoomOut={() => focused()?.zoomOut()}
+                  onZoom100={() => focused()?.zoomTo(1)}
+                  onFit={() => focused()?.fit()}
+                  theme={theme}
+                  onTheme={setTheme}
+                  viewDisabledReason={focusedModel?.empty ? "This board has nothing to zoom to yet" : undefined}
+                />
+                <div ref={panesBox} className="atelier-thin-scrollbar relative flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+                  {[model0, split ? model1 : null].map((model, i) => {
+                    if (model === null) return null;
+                    const index = i as PaneIndex;
+                    return (
+                      <PaneSlot key={index} index={index} split={split} ratio={state.ratio} box={panesBox} dispatch={dispatch}>
+                        <Pane
+                          index={index}
+                          model={model}
+                          split={split}
+                          focused={focusIndex === index}
+                          count={countOf(model.board)}
+                          ctx={ctx}
+                          handMode={handMode}
+                          initialViewport={viewportStore.get(model.board.id)}
+                          onViewport={onViewport}
+                          onController={onController}
+                          onActivate={onActivate}
+                          onSelect={onSelectFromCanvas}
+                          onMeasured={onMeasured}
+                          onSwap={swapPanes}
+                          onClose={closePane}
+                        />
+                      </PaneSlot>
+                    );
+                  })}
+                  {/* The prompt bar goes here (64px high, bottom centre). Fit keeps 140px free for it. */}
+                  {both && !state.hintDismissed ? (
+                    <div
+                      role="status"
+                      className="absolute top-3.5 left-1/2 z-20 flex h-8 max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-surface pr-1.5 pl-3.5 text-[12px] whitespace-nowrap text-ink-muted"
+                    >
+                      <span className="truncate">
+                        Panels hidden · <b className="font-semibold text-ink">{KEY_MAP["layers-panel"].keys}</b> layers ·{" "}
+                        <b className="font-semibold text-ink">{KEY_MAP["inspector-panel"].keys}</b> inspector ·{" "}
+                        <b className="font-semibold text-ink">Esc</b> show both
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Dismiss hint"
+                        onClick={() => dispatch({ type: "dismiss-hint" })}
+                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[14px] text-ink-muted hover:bg-ground"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
+          {state.inspectorCollapsed ? (
+            <CollapsedStrip
+              side="right"
+              panelLabel="Inspector"
+              title={`Inspector${located ? ` · ${labelFor(located.node)}` : ` · ${boardTitle(focusBoard)}`}`}
+              keyId="inspector-panel"
+              onExpand={() => dispatch({ type: "toggle-inspector" })}
+            />
+          ) : (
+            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })}>
+              <InspectorPanel
+                board={focusBoard}
+                artboards={focusedModel?.artboards ?? []}
+                located={located}
+                ctx={ctx}
+                measured={located ? measured[focusIndex] : null}
+                onSelect={(selection) => select(focusBoard.id, selection, true)}
+                onClear={() => select(focusBoard.id, null, true)}
+                focusToken={focusToken}
+              />
+            </InspectorFrame>
+          )}
+        </div>
+      </div>
+      {searchOpen ? <QuickJump project={project} onGo={goTo} onClose={() => setSearchOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/** Sizes one pane: the first takes its share of the width in split view, the second the rest, with a separator between. */
+function PaneSlot({
+  index,
+  split,
+  ratio,
+  box,
+  dispatch,
+  children,
+}: {
+  index: PaneIndex;
+  split: boolean;
+  ratio: number;
+  box: React.RefObject<HTMLDivElement | null>;
+  dispatch: (action: { type: "set-ratio"; ratio: number }) => void;
+  children: React.ReactNode;
+}) {
+  const style = !split
+    ? { flex: "1 1 0%" }
+    : index === 0
+      ? { flex: `0 1 calc((100% - 12px) * ${ratio})`, minWidth: 280 }
+      : { flex: "1 1 0%", minWidth: 280 };
+  return (
+    <>
+      <div className="flex min-h-0 min-w-0" style={style}>
+        {children}
+      </div>
+      {split && index === 0 ? (
+        <Separator ratio={ratio} containerRef={box} onRatio={(r) => dispatch({ type: "set-ratio", ratio: r })} />
+      ) : null}
+    </>
+  );
+}

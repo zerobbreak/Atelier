@@ -21,22 +21,37 @@ const ITEMS: { label: string; Icon: ComponentType<{ size?: number }>; home?: boo
 ];
 
 /**
- * Only Home can ever be the current item. Everything else is aria-disabled (still focusable, so
- * the tooltip is reachable) with `inactiveTitle` explaining why.
+ * On Project home and the picker only Home can be the current item: everything else is aria-disabled (still
+ * focusable, so the tooltip is reachable) with `inactiveTitle` explaining why.
+ *
+ * The `workspace` variant is the board workspace's rail: a 48px logo row, "Boards and chat" is the current
+ * item, Home goes back to Project home through `onHome`, and the rest stay disabled.
  */
-export function Rail({ homeCurrent, inactiveTitle }: { homeCurrent: boolean; inactiveTitle: string }) {
+export function Rail({
+  homeCurrent,
+  inactiveTitle,
+  variant = "default",
+  onHome,
+}: {
+  homeCurrent: boolean;
+  inactiveTitle: string;
+  variant?: "default" | "workspace";
+  onHome?: () => void;
+}) {
+  const workspace = variant === "workspace";
   return (
     <nav
       aria-label="Primary"
       className="flex w-14 shrink-0 flex-col items-center border-r border-line bg-surface"
     >
-      <div className="flex h-16 items-center justify-center">
+      <div className={`flex items-center justify-center ${workspace ? "h-12" : "h-16"}`}>
         <Logo />
       </div>
       <div className="flex flex-col gap-2 pt-3">
         {ITEMS.map(({ label, Icon, home }) => {
-          const current = Boolean(home) && homeCurrent;
-          const inactive = !current;
+          const goesHome = workspace && Boolean(home) && onHome !== undefined;
+          const current = workspace ? label === "Boards and chat" : Boolean(home) && homeCurrent;
+          const inactive = !current && !goesHome;
           return (
             <button
               key={label}
@@ -45,11 +60,16 @@ export function Rail({ homeCurrent, inactiveTitle }: { homeCurrent: boolean; ina
               aria-current={current ? "page" : undefined}
               aria-disabled={inactive ? "true" : undefined}
               title={inactive ? inactiveTitle : label}
-              onClick={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.preventDefault();
+                if (goesHome) onHome();
+              }}
               className={`flex h-10 w-10 items-center justify-center rounded-control ${
                 current
                   ? "bg-ground text-ink"
-                  : "cursor-not-allowed text-ink-muted opacity-60"
+                  : goesHome
+                    ? "cursor-pointer text-ink-muted hover:bg-ground hover:text-ink"
+                    : "cursor-not-allowed text-ink-muted opacity-60"
               }`}
             >
               <Icon />

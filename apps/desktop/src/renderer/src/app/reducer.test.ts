@@ -182,6 +182,17 @@ describe("reducer", () => {
       expect(reducer(state, { type: "close-board" })).toBe(state);
     });
 
+    it("focus-board changes the screen's current board, and ignores unknown boards and other screens", () => {
+      const second = { ...board, id: "b2", name: "Second" };
+      const both = makeProject({ boards: [board, second] });
+      const onCanvas = at({ screen: "canvas", account, project: both, path: "C:\\p", boardId: "b1", issue: null });
+      expect(reducer(onCanvas, { type: "focus-board", boardId: "b2" }).view).toMatchObject({ screen: "canvas", boardId: "b2" });
+      expect(reducer(onCanvas, { type: "focus-board", boardId: "b1" })).toBe(onCanvas);
+      expect(reducer(onCanvas, { type: "focus-board", boardId: "nope" })).toBe(onCanvas);
+      const state = at(home());
+      expect(reducer(state, { type: "focus-board", boardId: "b1" })).toBe(state);
+    });
+
     it("a status re-check on the canvas updates the account only", () => {
       const next = reducer(
         at(canvas("x")),

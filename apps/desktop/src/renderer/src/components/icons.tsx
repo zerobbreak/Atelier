@@ -98,3 +98,123 @@ export const PlusIcon = (p: IconProps) => (
     <path d="M10 4 V16 M4 10 H16" />
   </Svg>
 );
+
+// Workspace icons, drawn on the same 20px grid as the artboards' tool strip.
+export const MoveToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 3 L15 10 L10 11 L8 16 Z" />
+  </Svg>
+);
+export const FrameToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 3 V17 M14 3 V17 M3 6 H17 M3 14 H17" />
+  </Svg>
+);
+export const ShapeToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="4" width="12" height="12" rx="2" />
+  </Svg>
+);
+export const TextToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 5 H15 M10 5 V16" />
+  </Svg>
+);
+export const PenToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 16 L6 11 L13 4 L16 7 L9 14 Z" />
+  </Svg>
+);
+export const ImageToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="14" height="12" rx="2" />
+    <circle cx="8" cy="9" r="1.5" />
+    <path d="M4 15 L9 11 L12 14 L14 12 L17 15" />
+  </Svg>
+);
+export const CommentToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 5 H16 V13 H9 L5 16 V13 H4 Z" />
+  </Svg>
+);
+export const HandToolIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 10 V5 a1 1 0 0 1 2 0 V9 M9 8 V4 a1 1 0 0 1 2 0 V9 M11 9 V5 a1 1 0 0 1 2 0 V11 M13 9 a1 1 0 0 1 2 0 V12 a5 5 0 0 1-5 5 H9 a4 4 0 0 1-3-1.5 L5 12" />
+  </Svg>
+);
+export const SparkleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10 3 L11.5 8.5 L17 10 L11.5 11.5 L10 17 L8.5 11.5 L3 10 L8.5 8.5 Z" />
+  </Svg>
+);
+export const UndoIcon = ({ size = 18, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M7 6 L3 10 L7 14 M3 10 H12 a4 4 0 0 1 0 8 H9" />
+  </Svg>
+);
+export const RedoIcon = ({ size = 18, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M13 6 L17 10 L13 14 M17 10 H8 a4 4 0 0 0 0 8 H11" />
+  </Svg>
+);
+export const MinusIcon = ({ size = 18, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M5 10 H15" />
+  </Svg>
+);
+export const PlusSmallIcon = ({ size = 18, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M5 10 H15 M10 5 V15" />
+  </Svg>
+);
+export const SearchIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <circle cx="9" cy="9" r="5" />
+    <path d="M13 13 L16 16" />
+  </Svg>
+);
+export const ChevronLeftIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M12 5 L7 10 L12 15" />
+  </Svg>
+);
+export const ChevronRightIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M8 5 L13 10 L8 15" />
+  </Svg>
+);
+export const ChevronDownSmallIcon = ({ size = 14, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M6 8 L10 12 L14 8" />
+  </Svg>
+);
+export const SwapIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M4 7 H15 M12 4 L15 7 L12 10 M16 13 H5 M8 10 L5 13 L8 16" />
+  </Svg>
+);
+export const CloseIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M5 5 L15 15 M15 5 L5 15" />
+  </Svg>
+);
+export const BoardIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <rect x="4" y="4" width="12" height="12" rx="2" />
+  </Svg>
+);
+export const ArtboardIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M7 3 V17 M13 3 V17 M3 7 H17 M3 13 H17" />
+  </Svg>
+);
+export const TextLayerIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M5 5 H15 M10 5 V16" />
+  </Svg>
+);
+export const ComponentLayerIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M10 3 L17 10 L10 17 L3 10 Z" />
+  </Svg>
+);

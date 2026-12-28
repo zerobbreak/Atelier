@@ -1427,6 +1427,7 @@ describe("following atelier.json", () => {
     await u.click(screen.getByRole("button", { name: /Marketing site/ }));
     await screen.findByRole("heading", { level: 1, name: "Marketing site" });
     await u.click(within(screen.getByRole("banner")).getByRole("button", { name: "Harbor Studio" }));
+    await u.click(screen.getByRole("menuitem", { name: "Project home" }));
     await screen.findByRole("heading", { level: 1, name: "Harbor Studio" });
     expect(mock.watch).toHaveBeenCalledTimes(1);
     expect(mock.unwatch).not.toHaveBeenCalled();
@@ -1494,7 +1495,7 @@ describe("boards", () => {
     expect(screen.getByRole("button", { name: /New board/ })).toHaveAccessibleDescription("Boards can't be created here yet");
   });
 
-  it("opens a board from Project home, focuses its heading, and the breadcrumb goes back", async () => {
+  it("opens a board from Project home, focuses its heading, and the project menu goes back", async () => {
     const mock = installApi({ recent: [harborRecent] });
     render(<App />);
     await openHarbor(mock);
@@ -1503,6 +1504,7 @@ describe("boards", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Marketing site" })).toHaveFocus();
     expect(screen.getByTestId("rf__node-0:b1-a")).toBeInTheDocument();
     await u.click(within(screen.getByRole("banner")).getByRole("button", { name: "Harbor Studio" }));
+    await u.click(screen.getByRole("menuitem", { name: "Project home" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Harbor Studio" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Marketing site/ })).toBeInTheDocument();
   });

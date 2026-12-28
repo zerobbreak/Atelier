@@ -129,10 +129,10 @@ Main keeps one stack per open project (100 entries), for the person's own edits 
 | B6 | Editing in the workspace | renderer `workspace/**`, `canvas/**` | B3, B5 |
 | B7 | Agent store and its IPC | as B5 | B5 |
 | B8 | MCP tools, prompt, guide | `packages/mcp-server/**`, `docs/connect-claude-code.md` | B7 |
-| B9 | Agent UI: prompt bar, suggestion card, recent edits, chat panel | renderer `workspace/**` | B6, B7 |
+| B9 | Agent UI: prompt bar, suggestion card, recent edits, history | renderer `workspace/**` | B6, B7 |
 | B10 | Components and Research boards, live component instances | renderer | B9 |
 | B11 | Flows and Handoff boards | renderer | B10 |
-| B12 | Board graph | renderer, `app/**` | B11 |
+| B12 | Board graph, chat panel | renderer, `app/**` | B11 |
 
 After each task the organiser reads the diff, re-runs typecheck and tests, and commits. Each phase ends with a look at the running app next to the artboards at 1440x900 and a usability check at 1280x672. The final state passes `pnpm test` three times in a row and `pnpm build`.
 

@@ -142,8 +142,9 @@ function StyleRows({ node, ctx, breakpoint }: { node: Node; ctx: RenderContext; 
 }
 
 /**
- * The right-hand panel. Read-only: it shows the board, or the selected node as it is stored and as it is
- * drawn. Everything from the file is a text child. Nothing here is an input.
+ * The inspector's contents (the workspace supplies the panel around it). Read-only: it shows the board, or
+ * the selected node as it is stored and as it is drawn. Everything from the file is a text child. Nothing here
+ * is an input.
  */
 export function Inspector({
   board,
@@ -172,7 +173,7 @@ export function Inspector({
 
   if (located === null) {
     return (
-      <aside aria-label="Inspector" className="flex h-full w-[300px] shrink-0 flex-col overflow-y-auto border-l border-line bg-surface">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="px-4 py-4">
           <h2 ref={heading} tabIndex={-1} className="text-[15px] font-semibold break-words outline-none">
             {board.name.trim() === "" ? "Untitled board" : board.name}
@@ -198,7 +199,7 @@ export function Inspector({
             />
           </Section>
         ) : null}
-      </aside>
+      </div>
     );
   }
 
@@ -220,7 +221,7 @@ export function Inspector({
   const measuredText = measured ? `${Math.round(measured.w * 10) / 10} × ${Math.round(measured.h * 10) / 10} px` : "not measured";
 
   return (
-    <aside aria-label="Inspector" className="flex h-full w-[300px] shrink-0 flex-col overflow-y-auto border-l border-line bg-surface">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="px-4 py-4">
         <h2 ref={heading} tabIndex={-1} className="text-[15px] font-semibold break-words outline-none">
           {labelFor(node)}
@@ -342,6 +343,6 @@ export function Inspector({
           </ul>
         )}
       </Section>
-    </aside>
+    </div>
   );
 }

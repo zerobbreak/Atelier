@@ -34,6 +34,8 @@ export type AppAction =
   /** From Project home: show one of the project's boards. Ignored if the board isn't in the project. */
   | { type: "open-board"; boardId: string }
   | { type: "close-board" }
+  /** In the workspace: another board became the focused one. Ignored if the board isn't in the project. */
+  | { type: "focus-board"; boardId: string }
   /** What is on disk now (from `watch` or a change event). Applied only if it is for the project on screen. */
   | { type: "project-changed"; change: ProjectChange };
 
@@ -66,6 +68,10 @@ function projectView(view: View, action: AppAction): View {
   if (action.type === "open-board" && view.screen === "home") {
     if (!view.project.boards.some((board) => board.id === action.boardId)) return view;
     return { ...view, screen: "canvas", boardId: action.boardId };
+  }
+  if (action.type === "focus-board" && view.screen === "canvas") {
+    if (view.boardId === action.boardId || !view.project.boards.some((board) => board.id === action.boardId)) return view;
+    return { ...view, boardId: action.boardId };
   }
   if (action.type === "close-board" && view.screen === "canvas") {
     const { boardId: _boardId, ...rest } = view;
@@ -107,6 +113,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
     case "switch-project":
     case "open-board":
     case "close-board":
+    case "focus-board":
     case "project-changed": {
       const next = projectView(state.view, action);
       return next === state.view ? state : { ...state, view: next };

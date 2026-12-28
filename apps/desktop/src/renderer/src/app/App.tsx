@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { AuthStatus } from "../../../shared/ipc.ts";
-import { CanvasScreen } from "../canvas/CanvasScreen.tsx";
 import { ProjectHome } from "../screens/ProjectHome.tsx";
 import { ProjectPicker } from "../screens/ProjectPicker.tsx";
 import { SignIn } from "../screens/SignIn.tsx";
+import { Workspace } from "../workspace/Workspace.tsx";
 import { userMessage } from "../lib/userMessage.ts";
 import { initialState, reducer } from "./reducer.ts";
 import type { AppAction } from "./reducer.ts";
@@ -154,14 +154,15 @@ export function App() {
       break;
     case "canvas":
       body = (
-        <CanvasScreen
-          key={view.boardId}
+        // Not keyed by board: switching tabs keeps the panels, the open tabs and each board's own view.
+        <Workspace
           project={view.project}
           account={view.account}
           boardId={view.boardId}
           issue={view.issue}
           onSwitch={() => dispatch({ type: "switch-project" })}
           onBack={() => dispatch({ type: "close-board" })}
+          onFocusBoard={(boardId) => dispatch({ type: "focus-board", boardId })}
         />
       );
       break;

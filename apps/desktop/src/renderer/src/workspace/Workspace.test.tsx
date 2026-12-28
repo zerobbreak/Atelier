@@ -1,15 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Node, Project } from "@atelier/schema";
 import { installApi, makeProject } from "../test-utils.ts";
-import { CanvasScreen } from "./CanvasScreen.tsx";
-import { describeIssue, isColour, plain } from "./Inspector.tsx";
+import { describeIssue, isColour, plain } from "../canvas/Inspector.tsx";
+import { Workspace } from "./Workspace.tsx";
 
+beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  localStorage.clear();
   Reflect.deleteProperty(window, "atelier");
 });
 
@@ -56,7 +58,7 @@ function sampleBoard(overrides: Partial<Board> = {}): Board {
 
 const projectWith = (board: Board): Project => makeProject({ boards: [board], brain: { ...makeProject().brain, tokens } });
 
-function mount(project: Project, props: Partial<Parameters<typeof CanvasScreen>[0]> = {}, strict = false) {
+function mount(project: Project, props: Partial<Parameters<typeof Workspace>[0]> = {}, strict = false) {
   const base = {
     project,
     account,
@@ -64,9 +66,10 @@ function mount(project: Project, props: Partial<Parameters<typeof CanvasScreen>[
     issue: null as string | null,
     onSwitch: vi.fn(),
     onBack: vi.fn(),
+    onFocusBoard: vi.fn(),
     ...props,
   };
-  const tree = (p: typeof base) => (strict ? <StrictMode><CanvasScreen {...p} /></StrictMode> : <CanvasScreen {...p} />);
+  const tree = (p: typeof base) => (strict ? <StrictMode><Workspace {...p} /></StrictMode> : <Workspace {...p} />);
   const view = render(tree(base));
   return { ...view, base, update: (next: Partial<typeof base>) => view.rerender(tree({ ...base, ...next })) };
 }
@@ -107,9 +110,7 @@ describe("the surface", () => {
     expect(screen.getByTestId("rf__node-1:about")).toBeInTheDocument();
     expect(within(screen.getByTestId("canvas-surface")).getByText("Home")).toBeInTheDocument(); // the artboard's name
     expect(screen.getByRole("heading", { level: 1, name: "Screens" })).toHaveFocus();
-    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-    expect(crumbs.getByRole("button", { name: "Projects" })).toBeInTheDocument();
-    expect(crumbs.getByRole("button", { name: "Harbor Studio" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Harbor Studio" })).toBeInTheDocument();
   });
 
   it("gives artboards with the same id different React Flow ids, and keeps both", () => {
@@ -139,31 +140,31 @@ describe("the surface", () => {
     expect(mock.openExternal.mock.calls[0]![0]).toMatch(/^https:\/\/reactflow\.dev/);
   });
 
-  it("has labelled view controls that are at least 36px and work from the keyboard", async () => {
+  it("has labelled view controls that work from the keyboard", async () => {
     installApi();
     mount(projectWith(sampleBoard()));
     const bar = screen.getByRole("toolbar", { name: "Canvas view" });
-    for (const name of ["Zoom out", "Zoom in", "Zoom to fit", "Light", "Dark"]) {
-      const button = within(bar).getByRole("button", { name });
-      expect(button.className).toMatch(/\bh-9\b/);
-      expect(button.className).toMatch(/\bmin-w-9\b/);
+    for (const name of [/^Zoom out/, /^Zoom in/, /^Fit/, /^Zoom level/, "Light", "Dark"]) {
+      expect(within(bar).getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(within(bar).getByText("100%")).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: /^Zoom level/ })).toHaveTextContent("100%");
     expect(within(bar).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
     const u = userEvent.setup();
-    await u.tab(); // lands somewhere in the page; then a direct keyboard press on a control
     within(bar).getByRole("button", { name: "Dark" }).focus();
     await u.keyboard("{Enter}");
     expect(within(bar).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("zooms with the buttons and shows the level", async () => {
+  it("zooms with the buttons and shows the level; the level button goes back to 100%", async () => {
     installApi();
     mount(projectWith(sampleBoard()));
     const bar = screen.getByRole("toolbar", { name: "Canvas view" });
-    await userEvent.setup().click(within(bar).getByRole("button", { name: "Zoom in" }));
-    await waitFor(() => expect(within(bar).queryByText("100%")).not.toBeInTheDocument());
-    expect(within(bar).getByText(/^\d+%$/).textContent).not.toBe("100%");
+    const level = () => within(bar).getByRole("button", { name: /^Zoom level/ });
+    const u = userEvent.setup();
+    await u.click(within(bar).getByRole("button", { name: /^Zoom in/ }));
+    await waitFor(() => expect(level().textContent).not.toBe("100%"));
+    await u.click(level());
+    await waitFor(() => expect(level()).toHaveTextContent("100%"));
   });
 
   it("switching the design to Dark redraws the artboards in the dark theme, not the app", async () => {
@@ -196,7 +197,7 @@ describe("selecting", () => {
     expect(panel.getByRole("heading", { level: 2, name: "Title" })).toBeInTheDocument();
     expect(panel.getByRole("region", { name: "Text" })).toBeInTheDocument();
     expect(panel.getByText("Hello there")).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Selected Title");
+    expect(screen.getByRole("status")).toHaveTextContent("Selected Title");
   });
 
   it("a click on the empty surface clears the selection", async () => {
@@ -324,7 +325,7 @@ describe("the outline", () => {
     const u = userEvent.setup();
     click(element("title"));
     await screen.findByTestId("selection-outline");
-    await u.click(screen.getByRole("button", { name: "Zoom in" }));
+    await u.click(screen.getByRole("button", { name: /^Zoom in/ }));
     await waitFor(() => expect(zoomNow()).toBeGreaterThan(1));
     const z = zoomNow();
     await waitFor(() => {
@@ -458,13 +459,15 @@ describe("states", () => {
     expect(screen.getByTestId("rf__node-0:home")).toBeInTheDocument();
   });
 
-  it("breadcrumb buttons go back to the project and to the project list", async () => {
+  it("the project button opens a menu that goes to Project home or the project list", async () => {
     installApi();
     const view = mount(projectWith(sampleBoard()));
     const u = userEvent.setup();
     await u.click(screen.getByRole("button", { name: "Harbor Studio" }));
-    await u.click(screen.getByRole("button", { name: "Projects" }));
+    await u.click(screen.getByRole("menuitem", { name: "Project home" }));
     expect(view.base.onBack).toHaveBeenCalledTimes(1);
+    await u.click(screen.getByRole("button", { name: "Harbor Studio" }));
+    await u.click(screen.getByRole("menuitem", { name: "All projects" }));
     expect(view.base.onSwitch).toHaveBeenCalledTimes(1);
   });
 });
