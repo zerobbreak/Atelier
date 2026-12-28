@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { CHANNELS } from "../shared/channels.ts";
-import type { AtelierApi, ProjectChange } from "../shared/ipc.ts";
+import type { AgentChange, AtelierApi, ProjectChange } from "../shared/ipc.ts";
 
 // Events come from main, but check the shape anyway: the page only ever sees a well-formed change.
 function isProjectChange(value: unknown): value is ProjectChange {
@@ -13,6 +13,18 @@ function isProjectChange(value: unknown): value is ProjectChange {
     return typeof v["project"] === "object" && v["project"] !== null;
   }
   return v["state"] === "error" && typeof v["message"] === "string";
+}
+
+// Same for agent events: a plain state with lists, or a plain message.
+function isAgentChange(value: unknown): value is AgentChange {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v["projectPath"] !== "string") return false;
+  const state = v["state"];
+  if (typeof state !== "object" || state === null) return false;
+  const s = state as Record<string, unknown>;
+  if (s["status"] === "broken") return typeof s["message"] === "string";
+  return s["status"] === "ok" && Array.isArray(s["requests"]) && Array.isArray(s["suggestions"]) && Array.isArray(s["activity"]);
 }
 
 const api: AtelierApi = {
@@ -51,6 +63,26 @@ const api: AtelierApi = {
         ipcRenderer.removeListener(CHANNELS.projectsChanged, listener);
       };
     },
+  },
+  agent: {
+    state: (projectPath) => ipcRenderer.invoke(CHANNELS.agentState, projectPath),
+    onChanged: (cb) => {
+      const listener = (_event: unknown, change: unknown): void => {
+        if (isAgentChange(change)) cb(change);
+      };
+      ipcRenderer.on(CHANNELS.agentChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.agentChanged, listener);
+      };
+    },
+    ask: (input) => ipcRenderer.invoke(CHANNELS.agentAsk, input),
+    cancelRequest: (input) => ipcRenderer.invoke(CHANNELS.agentCancelRequest, input),
+    preview: (input) => ipcRenderer.invoke(CHANNELS.agentPreview, input),
+    accept: (input) => ipcRenderer.invoke(CHANNELS.agentAccept, input),
+    dismiss: (input) => ipcRenderer.invoke(CHANNELS.agentDismiss, input),
+    revert: (input) => ipcRenderer.invoke(CHANNELS.agentRevert, input),
+    setSelection: (input) => ipcRenderer.invoke(CHANNELS.agentSetSelection, input),
+    reset: (projectPath) => ipcRenderer.invoke(CHANNELS.agentReset, projectPath),
   },
   account: {
     status: () => ipcRenderer.invoke(CHANNELS.accountStatus),

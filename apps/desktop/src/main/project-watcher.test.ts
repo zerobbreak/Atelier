@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyProject, type Project } from "@atelier/schema";
-import { readProjectSnapshot } from "@atelier/project-store";
+import { AGENT_FILE, AGENT_LOCK_FILE, SELECTION_FILE, readProjectSnapshot, updateAgentFile } from "@atelier/project-store";
 import type { ProjectChange } from "../shared/ipc.ts";
 import { createChangeSequence, type ChangeSequence } from "./change-sequence.ts";
 import { readProject, UserFacingError } from "./projects.ts";
@@ -428,5 +428,110 @@ describe("watchProject", () => {
       await vi.waitFor(() => expect(changes).toHaveLength(1), WAIT);
       expect(changes[0]!.seq).toBeGreaterThan(saved);
     });
+  });
+});
+
+describe("the agent file", () => {
+  // Reports are about what was sent, never how many file events there were: a quiet wait stands in for "nothing came".
+  const QUIET_MS = 400;
+  const quiet = () => new Promise<void>((done) => setTimeout(done, QUIET_MS));
+
+  function startWithAgent(dir = folder) {
+    const agentChanges: number[] = [];
+    const changes: ProjectChange[] = [];
+    const watcher = watchProject(dir, (c) => changes.push(c), {
+      readSnapshot: readProjectSnapshot,
+      sequence: createChangeSequence(),
+      onAgentChange: () => agentChanges.push(Date.now()),
+      ...FAST,
+    });
+    open.push(watcher);
+    return { watcher, changes, agentChanges };
+  }
+
+  const addRequest = (id: string) =>
+    updateAgentFile(folder, (d) => ({
+      ...d,
+      requests: [...d.requests, { id, createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z", boardId: "b", selection: null, text: "hi", status: "queued" as const }],
+    }));
+
+  it("reports a change to atelier.agent.json, and sends no project change for it", async () => {
+    await overwrite("Project");
+    const { watcher, changes, agentChanges } = startWithAgent();
+    await watcher.current();
+    await addRequest("r1");
+    await vi.waitFor(() => expect(agentChanges.length).toBeGreaterThan(0), WAIT);
+    await quiet();
+    expect(changes).toEqual([]);
+  });
+
+  it("reports each different state of the file, and not the same contents twice", async () => {
+    await overwrite("Project");
+    const { watcher, agentChanges } = startWithAgent();
+    await watcher.current();
+    await addRequest("r1");
+    await vi.waitFor(() => expect(agentChanges.length).toBeGreaterThan(0), WAIT);
+    await quiet();
+    const seen = agentChanges.length;
+    // The same bytes written again: a file event, but nothing new to say.
+    const same = await fs.readFile(join(folder, AGENT_FILE));
+    await fs.writeFile(join(folder, AGENT_FILE), same);
+    await quiet();
+    expect(agentChanges.length).toBe(seen);
+    await addRequest("r2");
+    await vi.waitFor(() => expect(agentChanges.length).toBeGreaterThan(seen), WAIT);
+  });
+
+  it("reports a file that becomes broken, and again when it is fixed", async () => {
+    await overwrite("Project");
+    const { watcher, agentChanges } = startWithAgent();
+    await watcher.current();
+    await fs.writeFile(join(folder, AGENT_FILE), "{ nope");
+    await vi.waitFor(() => expect(agentChanges.length).toBeGreaterThan(0), WAIT);
+    await quiet();
+    const seen = agentChanges.length;
+    await fs.rm(join(folder, AGENT_FILE));
+    await vi.waitFor(() => expect(agentChanges.length).toBeGreaterThan(seen), WAIT);
+  });
+
+  it("sends no agent report for a change to atelier.json", async () => {
+    await overwrite("Before");
+    const { watcher, changes, agentChanges } = startWithAgent();
+    await watcher.current();
+    await replaceWithRename("After");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["After"]), WAIT);
+    await quiet();
+    expect(agentChanges).toEqual([]);
+  });
+
+  it("ignores lock, temp, set-aside and selection files, for both reports", async () => {
+    await overwrite("Project");
+    const { watcher, changes, agentChanges } = startWithAgent();
+    await watcher.current();
+    const stray = [AGENT_LOCK_FILE, `${AGENT_FILE}.1234.abcd.tmp`, "atelier.agent.broken-2026-12-01T10-00-00-000Z.json", SELECTION_FILE, "atelier.json.lock", "atelier.json.1234.abcd.tmp"];
+    for (const name of stray) await fs.writeFile(join(folder, name), "{}");
+    for (const name of stray) await fs.writeFile(join(folder, name), "{ changed }");
+    await quiet();
+    expect(agentChanges).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  it("says nothing more after it is closed", async () => {
+    await overwrite("Project");
+    const { watcher, agentChanges } = startWithAgent();
+    await watcher.current();
+    watcher.close();
+    await addRequest("r1");
+    await quiet();
+    expect(agentChanges).toEqual([]);
+  });
+
+  it("works without an agent callback", async () => {
+    await overwrite("Project");
+    const { watcher, changes } = start();
+    await watcher.current();
+    await addRequest("r1");
+    await quiet();
+    expect(changes).toEqual([]);
   });
 });

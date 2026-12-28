@@ -45,14 +45,18 @@ function processIsRunning(pid: number): boolean {
   }
 }
 
-const saveFailed = (e: unknown): UserFacingError => new UserFacingError(`Couldn't save the project (${fsReason(e)})`);
+const saveFailed = (e: unknown, what: string): UserFacingError => new UserFacingError(`Couldn't save ${what} (${fsReason(e)})`);
+
+/** Which lock file, and what to call the thing being saved in an error ("the project" unless said otherwise). */
+export type LockOptions = { lockFile?: string; what?: string };
 
 /**
- * Takes `<folder>/atelier.json.lock` with an exclusive create. Waits up to `timeoutMs` for another holder,
- * and recovers a lock whose owner crashed. Callers must `release()` in a finally block.
+ * Takes `<folder>/atelier.json.lock` (or `options.lockFile`) with an exclusive create. Waits up to `timeoutMs` for
+ * another holder, and recovers a lock whose owner crashed. Callers must `release()` in a finally block.
  */
-export async function acquireLock(folder: string, timeoutMs: number): Promise<ProjectLock> {
-  const lockPath = join(folder, LOCK_FILE);
+export async function acquireLock(folder: string, timeoutMs: number, options: LockOptions = {}): Promise<ProjectLock> {
+  const what = options.what ?? "the project";
+  const lockPath = join(folder, options.lockFile ?? LOCK_FILE);
   const token = randomBytes(16).toString("hex");
   const deadline = Date.now() + timeoutMs;
   let transientSince: number | undefined;
@@ -60,12 +64,12 @@ export async function acquireLock(folder: string, timeoutMs: number): Promise<Pr
   for (;;) {
     // Built fresh each time: `time` must say when the lock was taken, not when the wait began.
     const content = JSON.stringify({ pid: process.pid, token, time: Date.now() } satisfies LockInfo);
-    const created = await tryCreate(lockPath, content);
+    const created = await tryCreate(lockPath, content, what);
     if (created === "created") return makeLock(lockPath, token);
     if (created === "transient") {
       // Usually the old lock is still being deleted. If it never clears, it's a real permission problem.
       transientSince ??= Date.now();
-      if (Date.now() - transientSince > TRANSIENT_GIVE_UP_MS) throw saveFailed({ code: "EACCES" });
+      if (Date.now() - transientSince > TRANSIENT_GIVE_UP_MS) throw saveFailed({ code: "EACCES" }, what);
     } else {
       transientSince = undefined;
       if (await recoverIfAbandoned(lockPath)) continue; // removed a dead holder's lock: try to create at once
@@ -75,21 +79,21 @@ export async function acquireLock(folder: string, timeoutMs: number): Promise<Pr
   }
 }
 
-async function tryCreate(lockPath: string, content: string): Promise<"created" | "exists" | "transient"> {
+async function tryCreate(lockPath: string, content: string, what: string): Promise<"created" | "exists" | "transient"> {
   let fh;
   try {
     fh = await fs.open(lockPath, "wx");
   } catch (e) {
     if (errCode(e) === "EEXIST") return "exists";
     if (isTransient(e)) return "transient";
-    throw saveFailed(e);
+    throw saveFailed(e, what);
   }
   try {
     await fh.writeFile(content, "utf8");
   } catch (e) {
     await fh.close().catch(() => undefined);
     await fs.rm(lockPath, { force: true }).catch(() => undefined); // we created it, so it is ours to remove
-    throw saveFailed(e);
+    throw saveFailed(e, what);
   }
   await fh.close().catch(() => undefined);
   return "created";

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   addBoardLink,
@@ -10,6 +11,7 @@ import {
   invertSteps,
   removeBoardLink,
   StepConflictError,
+  touchedNodeIds,
   type Board,
   type BoardLink,
   type BoardOperation,
@@ -36,31 +38,68 @@ import { explainBoardOpError } from "./edit-messages.ts";
 export const MAX_HISTORY = 100;
 const LABEL_MAX = 120;
 
+/**
+ * Ties an undo entry to a line in the agent file's activity list. `revertedWhenApplied` says which way it points:
+ * an edit or an accepted suggestion is "reverted" once it is undone (false), a revert is "reverted" while it stands (true).
+ */
+export type ActivityLink = { id: string; revertedWhenApplied: boolean };
+
+/** A board edit, an accepted suggestion or a revert, as kept for undo: the steps, their label and the activity line they belong to. */
+export type RecordedSteps = { label: string; boardId: string; steps: EditStep[]; activity?: ActivityLink };
+
 type Entry =
   // A board edit: the steps the engine recorded. Undo applies their inverse, redo applies them again.
-  | { kind: "steps"; label: string; boardId: string; steps: EditStep[] }
+  | ({ kind: "steps" } & RecordedSteps)
   // A board that was added. `index` is where it sat; `dropped` is what undo took with it (links that pointed at it).
   | { kind: "board"; label: string; board: Board; index: number; dropped: BoardLink[] }
   // A link that was added (`added`) or removed. `index` is its place in project.links.
   | { kind: "link"; label: string; link: BoardLink; index: number; added: boolean };
 
-type Stacks = { undo: Entry[]; redo: Entry[]; tail: Promise<unknown> };
+type Stacks = { undo: Entry[]; redo: Entry[]; tail: Promise<unknown>; activityTail: Promise<unknown> };
+
+/** What the session tells the agent file about edits. Failures are the hooks' to swallow: an edit never waits for or fails because of them. */
+export interface ActivityHooks {
+  /** The person made a board edit. */
+  log(folder: string, entry: { id: string; boardId: string; nodeIds: string[]; summary: string; steps: EditStep[] }): Promise<unknown>;
+  /** An undo or redo changed whether an edit stands. */
+  setReverted(folder: string, id: string, reverted: boolean): Promise<unknown>;
+}
+
+/** What a task running inside a project's queue may do. Everything else (edit, undo, redo, history) must not be called from inside one: it would wait for itself. */
+export interface SessionScope {
+  folder: string;
+  /** Options for `updateProjectFile` (the lock wait). */
+  saveOptions: { lockTimeoutMs?: number };
+  sequence: ChangeSequence;
+  /** Puts an entry on the undo stack, and ends the redo trail. Call it only after the save worked. */
+  record(entry: RecordedSteps): void;
+  /** An EditResult for what is on disk, with the history as it is now. */
+  result(snap: Pick<ProjectSnapshot, "project" | "revision">, seq: number, extra?: { warnings?: OpWarning[] }): EditResult;
+  /** Waits until the activity lines for earlier edits in this project have reached the agent file. */
+  drain(): Promise<void>;
+}
 
 export interface ProjectSessions {
   edit(projectPath: string, edit: ProjectEditInput): Promise<EditResult>;
   undo(projectPath: string): Promise<EditResult>;
   redo(projectPath: string): Promise<EditResult>;
   history(projectPath: string): Promise<EditHistory>;
+  /** Runs `task` after everything already queued for this project, and before anything asked later. */
+  exclusive<T>(projectPath: string, task: (scope: SessionScope) => Promise<T>): Promise<T>;
+  /** Resolves when every activity line this session has started has been written (or has failed). For quitting and tests. */
+  settled(): Promise<void>;
 }
 
 export interface SessionOptions {
   sequence: ChangeSequence;
+  /** Where edits are logged for the agent file. Without it nothing is logged. */
+  activity?: ActivityHooks;
   /** How long to wait for another program's lock on atelier.json. Default: the store's own (5 s). */
   lockTimeoutMs?: number;
 }
 
-/** Thrown inside the save callback when an edit changes nothing, so the file is not rewritten. */
-class NothingChanged extends Error {}
+/** Thrown inside a save callback when nothing would change, so the file is not rewritten. */
+export class NothingChanged extends Error {}
 
 const STORE_FAILED = "Couldn't save that change. Try again in a moment.";
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -69,7 +108,7 @@ const sameLink = (a: BoardLink, b: BoardLink) => a.from === b.from && a.to === b
 const conflict = (message: string) => new StepConflictError(message);
 
 /** A person-readable error for anything that goes wrong while editing. Never lets raw engine or file text through. */
-function plain(e: unknown): never {
+export function plain(e: unknown): never {
   if (e instanceof UserFacingError) throw e;
   if (e instanceof BoardOpError) throw new UserFacingError(explainBoardOpError(e.message));
   if (e instanceof StepConflictError) throw new UserFacingError(e.message);
@@ -159,7 +198,7 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
     const key = pathKey(folder);
     let found = sessions.get(key);
     if (!found) {
-      found = { undo: [], redo: [], tail: Promise.resolve() };
+      found = { undo: [], redo: [], tail: Promise.resolve(), activityTail: Promise.resolve() };
       sessions.set(key, found);
     }
     return found;
@@ -172,6 +211,11 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
     const result = stacks.tail.then(() => task(folder, stacks));
     stacks.tail = result.catch(() => undefined);
     return result;
+  }
+
+  /** Runs a hook after the activity lines before it, never failing and never delaying a result. */
+  function track(stacks: Stacks, job: () => Promise<unknown>): void {
+    stacks.activityTail = stacks.activityTail.then(job).catch(() => undefined);
   }
 
   const historyOf = (s: Stacks): EditHistory => ({ undo: s.undo.at(-1)?.label ?? null, redo: s.redo.at(-1)?.label ?? null });
@@ -200,7 +244,10 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
         if (applied.steps.length === 0) return { project: applied.project, entry: null, warnings: applied.warnings };
         const after = applied.project.boards.find((b) => b.id === edit.boardId)!;
         const label = clip(describeSteps(applied.steps, after), LABEL_MAX);
-        return { project: applied.project, entry: { kind: "steps", label, boardId: edit.boardId, steps: structuredClone(applied.steps) }, warnings: applied.warnings };
+        // The id is made here, so undo never has to wait for the line in the agent file to exist.
+        const activity = options.activity ? { id: randomUUID(), revertedWhenApplied: false } : undefined;
+        const entry: Entry = { kind: "steps", label, boardId: edit.boardId, steps: structuredClone(applied.steps), ...(activity ? { activity } : {}) };
+        return { project: applied.project, entry, warnings: applied.warnings };
       }
       case "create-board": {
         const created = createBoard(project, { kind: edit.kind, name: edit.name });
@@ -252,6 +299,12 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
       if (plan.entry !== null) {
         push(stacks.undo, plan.entry);
         stacks.redo.length = 0; // a new edit ends the redo trail
+        const logged = plan.entry;
+        if (options.activity && logged.kind === "steps" && logged.activity) {
+          const { log } = options.activity;
+          const line = { id: logged.activity.id, boardId: logged.boardId, nodeIds: touchedNodeIds(logged.steps).slice(0, 200), summary: logged.label, steps: logged.steps };
+          track(stacks, () => log(folder, line));
+        }
       }
       return result(snap, seq, stacks, plan.createdBoardId === undefined ? { warnings: plan.warnings } : { warnings: plan.warnings, createdBoardId: plan.createdBoardId });
     });
@@ -287,6 +340,13 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
         from.pop();
         if (entry.kind === "board" && dir === "undo" && out.dropped !== undefined) entry.dropped = out.dropped;
         push(to, entry);
+        if (options.activity && entry.kind === "steps" && entry.activity) {
+          const { setReverted } = options.activity;
+          const { id, revertedWhenApplied } = entry.activity;
+          // After a redo the entry stands again; after an undo it doesn't.
+          const reverted = dir === "redo" ? revertedWhenApplied : !revertedWhenApplied;
+          track(stacks, () => setReverted(folder, id, reverted));
+        }
         return result(snap, seq, stacks);
       });
   }
@@ -295,6 +355,25 @@ export function createProjectSessions(options: SessionOptions): ProjectSessions 
     edit,
     undo: step("undo"),
     redo: step("redo"),
+    exclusive: (projectPath, task) =>
+      inQueue(projectPath, (folder, stacks) =>
+        task({
+          folder,
+          saveOptions,
+          sequence,
+          record: (entry) => {
+            push(stacks.undo, { kind: "steps", ...entry });
+            stacks.redo.length = 0; // a new change ends the redo trail
+          },
+          result: (snap, seq, extra) => result(snap, seq, stacks, extra ?? {}),
+          drain: async () => {
+            await stacks.activityTail;
+          },
+        }),
+      ),
+    settled: async () => {
+      await Promise.all([...sessions.values()].map((s) => s.activityTail));
+    },
     history: async (projectPath) => {
       try {
         return await inQueue(projectPath, async (_folder, stacks) => historyOf(stacks));

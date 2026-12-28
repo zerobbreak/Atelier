@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from "e
 import { cancelLogin, getAuthStatus, login } from "./auth.ts";
 import { readProjectSnapshot } from "@atelier/project-store";
 import { createAccount } from "./account.ts";
+import { createAgentService, createActivityHooks } from "./agent-service.ts";
 import { createApiClient } from "./api-client.ts";
 import { createChangeSequence } from "./change-sequence.ts";
 import { registerHandlers } from "./ipc-handlers.ts";
@@ -62,6 +63,8 @@ const apiClient = createApiClient({ apiBaseUrl: publicConfig.apiBaseUrl, account
 
 // One order for everything main tells the renderer about a project (edit results and watcher events alike).
 const sequence = createChangeSequence();
+const editing = createProjectSessions({ sequence, activity: createActivityHooks() });
+const agent = createAgentService({ sessions: editing });
 
 registerHandlers(ipcMain, {
   userDataDir: app.getPath("userData"),
@@ -85,8 +88,10 @@ registerHandlers(ipcMain, {
     sequence.write(); // so a folder read that began before this save is never sent as if it were newer
     return saved;
   },
-  watchProject: (path, onChange) => watchProject(path, onChange, { readSnapshot: readProjectSnapshot, sequence }),
-  editing: createProjectSessions({ sequence }),
+  watchProject: (path, onChange, onAgentChange) =>
+    watchProject(path, onChange, { readSnapshot: readProjectSnapshot, sequence, ...(onAgentChange ? { onAgentChange } : {}) }),
+  editing,
+  agent,
   // Stored in the project folder. The Atelier account and Neon Function stay wired above for a later,
   // optional cloud sync, but no project data is sent to them.
   artifacts: createLocalArtifacts({
@@ -110,8 +115,17 @@ void app.whenReady().then(() => {
 
 // A sign-in still running when the app quits would leave `claude auth login` (and its localhost
 // callback) alive after Atelier is gone, so kill it first.
-app.on("before-quit", () => {
+// Quitting also takes the selection file away, which needs a moment of async work (an activity line or a selection
+// write may be on its way): the first quit is held back for at most 1.5 seconds, then quits for real.
+let quitting = false;
+app.on("before-quit", (event) => {
   void cancelLogin();
+  agent.clearAllSelectionsSync(); // at once, whatever happens next
+  if (quitting) return;
+  quitting = true;
+  event.preventDefault();
+  const timeout = new Promise<void>((done) => setTimeout(done, 1500));
+  void Promise.race([agent.shutdown().catch(() => undefined), timeout]).finally(() => app.quit());
 });
 
 app.on("window-all-closed", () => {

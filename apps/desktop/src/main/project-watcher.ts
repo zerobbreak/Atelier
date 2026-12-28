@@ -1,4 +1,5 @@
 import { watch, type FSWatcher } from "node:fs";
+import { readAgentFile, AGENT_FILE } from "@atelier/project-store";
 import type { Project } from "@atelier/schema";
 import type { ProjectChange } from "../shared/ipc.ts";
 import type { ChangeSequence } from "./change-sequence.ts";
@@ -23,6 +24,13 @@ export interface ProjectWatcherDeps {
   readSnapshot(path: string): Promise<{ project: Project; revision: string }>;
   /** Orders this watcher's reports against the app's own saves: see change-sequence.ts. */
   sequence: Pick<ChangeSequence, "next" | "lastWrite">;
+  /**
+   * Called when atelier.agent.json changes (never for atelier.json, and atelier.json changes never call this).
+   * Sent only when the file's contents really differ from the last report. Lock, temp, set-aside and selection files are ignored.
+   */
+  onAgentChange?: () => void;
+  /** A key that changes when the agent file does. Default: its revision, or what is wrong with it. */
+  readAgentKey?(path: string): Promise<string>;
   /** Wait after the last file event before reading. Default 100 ms. */
   debounceMs?: number;
   /** Wait before the one retry of a failed read. Default 150 ms. */
@@ -31,10 +39,19 @@ export interface ProjectWatcherDeps {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function isProjectFile(filename: string | Buffer | null): boolean {
+/** Exact names only, so lock files, temp files, `atelier.agent.broken-*.json` and the selection file never count. */
+function isNamed(filename: string | Buffer | null, wanted: string): boolean {
   if (filename === null) return true; // some platforms don't say which file changed
   const name = filename.toString();
-  return process.platform === "win32" ? name.toLowerCase() === PROJECT_FILE : name === PROJECT_FILE;
+  return process.platform === "win32" ? name.toLowerCase() === wanted : name === wanted;
+}
+
+const isProjectFile = (filename: string | Buffer | null): boolean => isNamed(filename, PROJECT_FILE);
+const isAgentFile = (filename: string | Buffer | null): boolean => isNamed(filename, AGENT_FILE);
+
+async function defaultAgentKey(path: string): Promise<string> {
+  const read = await readAgentFile(path);
+  return read.status === "ok" ? `ok:${read.revision}` : read.status === "missing" ? "missing" : `broken:${read.message}`;
 }
 
 /**
@@ -120,6 +137,35 @@ export function watchProject(
     timer = setTimeout(check, debounceMs);
   }
 
+  // The agent file has its own timer, its own reads and its own memory of what was reported.
+  let agentTimer: ReturnType<typeof setTimeout> | undefined;
+  let agentLastKey: string | undefined;
+  let agentTail: Promise<unknown> = Promise.resolve();
+  const agentKey = deps.readAgentKey ?? defaultAgentKey;
+
+  function checkAgent(): void {
+    if (closed || !deps.onAgentChange) return;
+    agentTail = agentTail
+      .then(async () => {
+        if (closed) return;
+        const key = await agentKey(path);
+        if (closed || key === agentLastKey) return;
+        agentLastKey = key;
+        try {
+          deps.onAgentChange?.();
+        } catch {
+          // The receiver failing must never take the watcher down.
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  function scheduleAgent(): void {
+    if (closed || !deps.onAgentChange) return;
+    clearTimeout(agentTimer);
+    agentTimer = setTimeout(checkAgent, debounceMs);
+  }
+
   function fail(): void {
     emit({ path, state: "error", message: WATCH_FAILED });
     close();
@@ -129,6 +175,7 @@ export function watchProject(
     if (closed) return;
     closed = true;
     clearTimeout(timer);
+    clearTimeout(agentTimer);
     try {
       watcher?.close();
     } catch {
@@ -140,11 +187,22 @@ export function watchProject(
   try {
     watcher = watch(path, { persistent: false }, (_event, filename) => {
       if (isProjectFile(filename)) schedule();
+      if (isAgentFile(filename)) scheduleAgent();
     });
     watcher.on("error", fail);
   } catch {
     // Report asynchronously: the caller doesn't have the watcher yet.
     queueMicrotask(fail);
+  }
+
+  // What the agent file holds now counts as already reported, so the first real change is the first event.
+  if (deps.onAgentChange) {
+    void agentKey(path).then(
+      (key) => {
+        agentLastKey ??= key;
+      },
+      () => undefined,
+    );
   }
 
   return {

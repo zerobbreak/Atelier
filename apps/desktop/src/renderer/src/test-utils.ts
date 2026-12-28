@@ -2,13 +2,25 @@ import { vi, type Mock } from "vitest";
 import {
   addBoardLink,
   applyBoardEdit,
+  applySteps,
   createBoard,
   describeSteps,
+  invertSteps,
   removeBoardLink,
+  StepConflictError,
+  stepsAlreadyApplied,
+  touchedNodeIds,
+  walkNodes,
   type BoardOperation,
+  type EditStep,
   type Project,
 } from "@atelier/schema";
 import type {
+  AgentActivityInfo,
+  AgentChange,
+  AgentRequestInfo,
+  AgentState,
+  AgentSuggestionInfo,
   AtelierApi,
   AuthStatus,
   EditHistory,
@@ -52,6 +64,19 @@ export const signedIn: AuthStatus = {
   expiresAt: null,
 };
 
+/** A suggestion as the mock keeps it: what the renderer sees, plus the steps main would keep (the renderer never gets them). */
+export type SeedSuggestion = Omit<AgentSuggestionInfo, "changes" | "stale" | "status" | "createdAt" | "by"> &
+  Partial<Pick<AgentSuggestionInfo, "status" | "createdAt" | "by" | "decidedAt">> & { steps: EditStep[] };
+export type SeedActivity = Omit<AgentActivityInfo, "canRevert" | "via" | "nodeIds" | "at" | "by"> &
+  Partial<Pick<AgentActivityInfo, "via" | "nodeIds" | "at" | "by">> & { steps: EditStep[] | null };
+export type AgentSeed = {
+  requests?: AgentRequestInfo[];
+  suggestions?: SeedSuggestion[];
+  activity?: SeedActivity[];
+  /** A message makes the agent file "broken" until `reset` is called. */
+  broken?: string;
+};
+
 export type MockApi = {
   api: AtelierApi;
   status: Mock<AtelierApi["auth"]["status"]>;
@@ -71,6 +96,13 @@ export type MockApi = {
   history: Mock<AtelierApi["projects"]["history"]>;
   /** Sets the project the mocked folder "holds on disk": what the next edit changes and what `watch` returns. */
   setProject: (project: Project) => void;
+  /** The agent calls, as mocks over an in-memory agent file. They don't announce their own changes: call `emitAgentChanged`. */
+  agent: { [K in keyof AtelierApi["agent"]]: Mock<AtelierApi["agent"][K]> };
+  /** Puts requests, suggestions (with the steps main keeps) and activity into the mocked agent file, or marks it broken. */
+  seedAgent: (seed: AgentSeed) => void;
+  /** Sends the current agent state to everyone who subscribed with `agent.onChanged`, as the folder watcher would. */
+  emitAgentChanged: (projectPath?: string) => void;
+  unsubscribeAgentChanged: Mock<() => void>;
   watch: Mock<AtelierApi["projects"]["watch"]>;
   unwatch: Mock<AtelierApi["projects"]["unwatch"]>;
   onChanged: Mock<AtelierApi["projects"]["onChanged"]>;
@@ -157,10 +189,48 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     return latestOpened() ?? known?.project ?? makeProject();
   };
 
-  type MockStep = { label: string; before: Project; after: Project };
+  type MockStep = { label: string; before: Project; after: Project; activity?: { id: string; revertedWhenApplied: boolean } };
   const stacks = { undo: [] as MockStep[], redo: [] as MockStep[] };
   let seq = 0;
   const historyNow = (): EditHistory => ({ undo: stacks.undo.at(-1)?.label ?? null, redo: stacks.redo.at(-1)?.label ?? null });
+  // ---- the agent file, in memory ----
+  type MockSuggestion = SeedSuggestion & { status: AgentSuggestionInfo["status"]; createdAt: string; by: string };
+  type MockActivity = SeedActivity & { at: string; by: AgentActivityInfo["by"]; via: AgentActivityInfo["via"]; nodeIds: string[] };
+  const agentData = { requests: [] as AgentRequestInfo[], suggestions: [] as MockSuggestion[], activity: [] as MockActivity[], broken: null as string | null };
+  let agentCounter = 0;
+  const agentId = (kind: string): string => `${kind}-${++agentCounter}`;
+  const agentNow = (): string => new Date().toISOString();
+  const agentCallbacks = new Set<(change: AgentChange) => void>();
+  const unsubscribeAgentChanged = vi.fn<() => void>();
+
+  const staleOf = (project: Project, s: MockSuggestion): string | null => {
+    if (s.status !== "pending") return null;
+    try {
+      if (stepsAlreadyApplied(project, s.boardId, s.steps)) return null;
+      applySteps(project, s.boardId, s.steps);
+      return null;
+    } catch (e) {
+      return e instanceof StepConflictError ? e.message : "This suggestion can't be applied.";
+    }
+  };
+  const changesOf = (project: Project, s: MockSuggestion): string[] => {
+    const board = project.boards.find((b) => b.id === s.boardId);
+    return board ? [describeSteps(s.steps, board)] : [];
+  };
+  const agentStateNow = (): AgentState => {
+    if (agentData.broken !== null) return { status: "broken", message: agentData.broken };
+    const project = currentProject();
+    return {
+      status: "ok",
+      requests: agentData.requests.map((r) => ({ ...r })),
+      suggestions: agentData.suggestions.map(({ steps: _steps, ...info }) => ({ ...info, changes: changesOf(project, { ...info, steps: _steps }), stale: staleOf(project, { ...info, steps: _steps }) })),
+      activity: agentData.activity.map(({ steps, ...info }) => ({ ...info, canRevert: steps !== null && info.revertedAt === undefined })),
+    };
+  };
+  const agentUsable = (): void => {
+    if (agentData.broken !== null) throw new Error(agentData.broken);
+  };
+
   const finish = (project: Project, warnings: EditResult["warnings"] = [], createdBoardId?: string): EditResult => {
     remember(project);
     served = project;
@@ -169,12 +239,12 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     if (createdBoardId !== undefined) result.createdBoardId = createdBoardId;
     return result;
   };
-  const planEdit = (project: Project, edit: ProjectEdit): { project: Project; label: string; warnings: EditResult["warnings"]; createdBoardId?: string } => {
+  const planEdit = (project: Project, edit: ProjectEdit): { project: Project; label: string; warnings: EditResult["warnings"]; createdBoardId?: string; steps?: EditStep[] } => {
     switch (edit.type) {
       case "board": {
         const r = applyBoardEdit(project, edit.boardId, edit.operations as BoardOperation[]);
         const board = r.project.boards.find((b) => b.id === edit.boardId)!;
-        return { project: r.project, label: r.steps.length === 0 ? "" : describeSteps(r.steps, board), warnings: r.warnings };
+        return { project: r.project, label: r.steps.length === 0 ? "" : describeSteps(r.steps, board), warnings: r.warnings, steps: r.steps };
       }
       case "create-board": {
         const r = createBoard(project, { kind: edit.kind, name: edit.name });
@@ -190,28 +260,150 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     const before = currentProject();
     const planned = planEdit(before, change); // throws the engine's own message on a bad edit
     if (planned.label !== "") {
-      stacks.undo.push({ label: planned.label, before, after: planned.project });
+      const step: MockStep = { label: planned.label, before, after: planned.project };
+      // Like main: a person's board edit becomes a line in the activity list that undo and redo mark and unmark.
+      if (change.type === "board" && planned.steps && agentData.broken === null) {
+        const id = agentId("activity");
+        agentData.activity.push({ id, at: agentNow(), by: { kind: "person" }, via: "edit", boardId: change.boardId, nodeIds: touchedNodeIds(planned.steps), summary: planned.label, steps: planned.steps });
+        step.activity = { id, revertedWhenApplied: false };
+      }
+      stacks.undo.push(step);
       stacks.redo.length = 0;
     }
     return finish(planned.project, planned.warnings, planned.createdBoardId);
   });
+  const markActivity = (step: MockStep, applied: boolean): void => {
+    if (!step.activity) return;
+    const line = agentData.activity.find((a) => a.id === step.activity!.id);
+    if (!line) return;
+    const reverted = applied ? step.activity.revertedWhenApplied : !step.activity.revertedWhenApplied;
+    if (reverted) line.revertedAt = agentNow();
+    else delete line.revertedAt;
+  };
   const undo = vi.fn<AtelierApi["projects"]["undo"]>(async () => {
     const step = stacks.undo.pop();
     if (!step) throw new Error("There's nothing to undo");
     stacks.redo.push(step);
+    markActivity(step, false);
     return finish(step.before);
   });
   const redo = vi.fn<AtelierApi["projects"]["redo"]>(async () => {
     const step = stacks.redo.pop();
     if (!step) throw new Error("There's nothing to redo");
     stacks.undo.push(step);
+    markActivity(step, true);
     return finish(step.after);
   });
   const history = vi.fn<AtelierApi["projects"]["history"]>(async () => historyNow());
 
+  // ---- the agent calls ----
+  const findSuggestion = (id: string): MockSuggestion => {
+    const found = agentData.suggestions.find((s) => s.id === id);
+    if (!found) throw new Error("That suggestion isn't in the list any more.");
+    return found;
+  };
+  const agentApi = {
+    state: vi.fn<AtelierApi["agent"]["state"]>(async () => agentStateNow()),
+    onChanged: vi.fn<AtelierApi["agent"]["onChanged"]>((cb) => {
+      agentCallbacks.add(cb);
+      return () => {
+        agentCallbacks.delete(cb);
+        unsubscribeAgentChanged();
+      };
+    }),
+    ask: vi.fn<AtelierApi["agent"]["ask"]>(async ({ boardId, nodeId, text }) => {
+      agentUsable();
+      const clean = text.trim();
+      if (clean === "") throw new Error("Write what you'd like changed first.");
+      if (clean.length > 2000) throw new Error("That's too long. Keep it under 2,000 characters.");
+      const board = currentProject().boards.find((b) => b.id === boardId);
+      if (!board) throw new Error("That board isn't in the project any more.");
+      const found = nodeId === null ? undefined : [...walkNodes(board.root)].find((loc) => loc.node.id === nodeId);
+      const now = agentNow();
+      agentData.requests.push({ id: agentId("request"), createdAt: now, updatedAt: now, boardId, selection: found ? { nodeId: found.node.id, name: found.node.name } : null, text: clean, status: "queued" });
+      return agentStateNow();
+    }),
+    cancelRequest: vi.fn<AtelierApi["agent"]["cancelRequest"]>(async ({ id }) => {
+      agentUsable();
+      const request = agentData.requests.find((r) => r.id === id);
+      if (!request) throw new Error("That request isn't in the list any more.");
+      if (request.status !== "queued" && request.status !== "working") throw new Error("That request has already finished.");
+      request.status = "cancelled";
+      request.updatedAt = agentNow();
+      return agentStateNow();
+    }),
+    preview: vi.fn<AtelierApi["agent"]["preview"]>(async ({ id }) => {
+      agentUsable();
+      const s = findSuggestion(id);
+      const project = currentProject();
+      try {
+        const done = applySteps(project, s.boardId, s.steps);
+        return { board: done.project.boards.find((b) => b.id === s.boardId)! };
+      } catch (e) {
+        throw e instanceof StepConflictError ? new Error(e.message) : e;
+      }
+    }),
+    accept: vi.fn<AtelierApi["agent"]["accept"]>(async ({ id }) => {
+      agentUsable();
+      const s = findSuggestion(id);
+      if (s.status !== "pending") throw new Error(s.status === "accepted" ? "That suggestion was already accepted." : "That suggestion was dismissed.");
+      const before = currentProject();
+      s.status = "accepted";
+      s.decidedAt = agentNow();
+      if (stepsAlreadyApplied(before, s.boardId, s.steps)) return { result: finish(before), agent: agentStateNow() };
+      let after: Project;
+      try {
+        after = applySteps(before, s.boardId, s.steps).project;
+      } catch (e) {
+        s.status = "pending";
+        delete s.decidedAt;
+        throw e instanceof StepConflictError ? new Error(e.message) : e;
+      }
+      const board = after.boards.find((b) => b.id === s.boardId)!;
+      const label = describeSteps(s.steps, board);
+      const line = agentId("activity");
+      agentData.activity.push({ id: line, at: agentNow(), by: { kind: "agent", name: s.by }, via: "suggestion", boardId: s.boardId, nodeIds: touchedNodeIds(s.steps), summary: label, steps: s.steps });
+      stacks.undo.push({ label, before, after, activity: { id: line, revertedWhenApplied: false } });
+      stacks.redo.length = 0;
+      return { result: finish(after), agent: agentStateNow() };
+    }),
+    dismiss: vi.fn<AtelierApi["agent"]["dismiss"]>(async ({ id }) => {
+      agentUsable();
+      const s = findSuggestion(id);
+      if (s.status !== "pending") throw new Error(s.status === "accepted" ? "That suggestion was already accepted." : "That suggestion was dismissed.");
+      s.status = "dismissed";
+      s.decidedAt = agentNow();
+      return agentStateNow();
+    }),
+    revert: vi.fn<AtelierApi["agent"]["revert"]>(async ({ id }) => {
+      agentUsable();
+      const line = agentData.activity.find((a) => a.id === id);
+      if (!line) throw new Error("That edit isn't in the list any more.");
+      if (line.revertedAt !== undefined) throw new Error("That edit was already reverted.");
+      if (line.steps === null) throw new Error("That edit was too large to keep, so it can't be reverted.");
+      const before = currentProject();
+      let after: Project;
+      try {
+        after = applySteps(before, line.boardId, invertSteps(line.steps)).project;
+      } catch (e) {
+        throw e instanceof StepConflictError ? new Error(e.message) : e;
+      }
+      line.revertedAt = agentNow();
+      stacks.undo.push({ label: `Reverted: ${line.summary}`, before, after, activity: { id: line.id, revertedWhenApplied: true } });
+      stacks.redo.length = 0;
+      return { result: finish(after), agent: agentStateNow() };
+    }),
+    setSelection: vi.fn<AtelierApi["agent"]["setSelection"]>(async () => undefined),
+    reset: vi.fn<AtelierApi["agent"]["reset"]>(async () => {
+      agentData.broken = null;
+      return agentStateNow();
+    }),
+  } satisfies { [K in keyof AtelierApi["agent"]]: Mock<AtelierApi["agent"][K]> };
+
   const api: AtelierApi = {
     auth: { status, login, cancelLogin, onLoginUrl },
     projects: { listRecent, pickFolder, create, open, saveBrain, edit, undo, redo, history, watch, unwatch, onChanged },
+    agent: agentApi,
     account: { status: accountStatus, signUp: accountSignUp, signIn: accountSignIn, signOut: accountSignOut },
     api: { health: apiHealth },
     artifacts: { list: artifactsList, add: artifactsAdd, remove: artifactsRemove },
@@ -240,6 +432,19 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
       remember(project);
       served = project;
     },
+    agent: agentApi,
+    seedAgent: (seed) => {
+      const now = agentNow();
+      agentData.requests = (seed.requests ?? []).map((r) => ({ ...r }));
+      agentData.suggestions = (seed.suggestions ?? []).map((s) => ({ ...s, status: s.status ?? "pending", createdAt: s.createdAt ?? now, by: s.by ?? "Agent" }));
+      agentData.activity = (seed.activity ?? []).map((a) => ({ ...a, at: a.at ?? now, by: a.by ?? { kind: "person" }, via: a.via ?? "edit", nodeIds: a.nodeIds ?? touchedNodeIds(a.steps ?? []) }));
+      agentData.broken = seed.broken ?? null;
+    },
+    emitAgentChanged: (projectPath = "") => {
+      const change: AgentChange = { projectPath, state: agentStateNow() };
+      for (const cb of [...agentCallbacks]) cb(change);
+    },
+    unsubscribeAgentChanged,
     watch,
     unwatch,
     onChanged,

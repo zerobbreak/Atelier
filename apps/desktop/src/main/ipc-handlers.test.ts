@@ -4,7 +4,9 @@ import type { Project } from "@atelier/schema";
 import { BOARD_NAME_SENTENCE } from "./edit-messages.ts";
 import { UserFacingError } from "./projects.ts";
 import { registerHandlers, type HandlerDeps, type IpcEventLike, type NavigationDetailsLike } from "./ipc-handlers.ts";
-import type { EditResult, ProjectChange, ProjectEditInput } from "../shared/ipc.ts";
+import type { AgentSelectionInput, AgentState, EditResult, ProjectChange, ProjectEditInput } from "../shared/ipc.ts";
+import type { Board } from "@atelier/schema";
+import type { ProjectSessions } from "./project-session.ts";
 import type { ProjectWatcher } from "./project-watcher.ts";
 
 type Listener = (event: IpcEventLike, ...args: unknown[]) => unknown;
@@ -21,6 +23,8 @@ const editResult: EditResult = {
   revision: "0123456789abcdef",
   seq: 7,
 };
+const okAgent: AgentState = { status: "ok", requests: [], suggestions: [], activity: [] };
+const fakeBoard = { id: "screens" } as Board;
 const created = { project: fakeProject, path: "/p/a-folder" };
 const opened = { project: fakeProject, path: "/real/a" };
 const linked = {
@@ -34,6 +38,7 @@ const linked = {
 type FakeWatcher = ProjectWatcher & {
   path: string;
   emit: (change: ProjectChange) => void;
+  emitAgent: () => void;
   closed: boolean;
 };
 
@@ -74,11 +79,12 @@ function setup() {
   const fake = makeSender(state, send);
   const event: IpcEventLike = { sender: fake.sender, senderFrame: null };
   const watchers: FakeWatcher[] = [];
-  const watchProject = vi.fn((path: string, onChange: (c: ProjectChange) => void): ProjectWatcher => {
+  const watchProject = vi.fn((path: string, onChange: (c: ProjectChange) => void, onAgentChange?: () => void): ProjectWatcher => {
     const w: FakeWatcher = {
       path,
       closed: false,
       emit: onChange,
+      emitAgent: () => onAgentChange?.(),
       current: async () => ({ path, state: "ok", project: fakeProject }),
       close: () => {
         w.closed = true;
@@ -115,6 +121,23 @@ function setup() {
       undo: vi.fn(async (_p: string) => editResult),
       redo: vi.fn(async (_p: string) => editResult),
       history: vi.fn(async (_p: string) => ({ undo: null, redo: null })),
+      exclusive: vi.fn() as unknown as ProjectSessions["exclusive"],
+      settled: vi.fn(async () => undefined),
+    },
+    agent: {
+      state: vi.fn(async (_p: string) => okAgent),
+      ask: vi.fn(async (_i: { projectPath: string; boardId: string; nodeId: string | null; text: string }) => okAgent),
+      cancelRequest: vi.fn(async (_i: { projectPath: string; id: string }) => okAgent),
+      preview: vi.fn(async (_i: { projectPath: string; id: string }) => ({ board: fakeBoard })),
+      accept: vi.fn(async (_i: { projectPath: string; id: string }) => ({ result: editResult, agent: okAgent })),
+      dismiss: vi.fn(async (_i: { projectPath: string; id: string }) => okAgent),
+      revert: vi.fn(async (_i: { projectPath: string; id: string }) => ({ result: editResult, agent: okAgent })),
+      reset: vi.fn(async (_p: string) => okAgent),
+      setSelection: vi.fn(async (_i: AgentSelectionInput) => undefined),
+      clearSelection: vi.fn(async (_p: string) => undefined),
+      shutdown: vi.fn(async () => undefined),
+      clearAllSelectionsSync: vi.fn(),
+      settled: vi.fn(async () => undefined),
     },
     artifacts: {
       list: vi.fn(async (_p: string) => ({ state: "ok" as const, items: [] })),
@@ -237,7 +260,7 @@ describe("registerHandlers", () => {
     for (const channel of handlers.keys()) {
       await expect(call(channel, "https://claude.com/x")).rejects.toThrow("Untrusted");
     }
-    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.watchProject, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove, deps.editing.edit, deps.editing.undo, deps.editing.redo, deps.editing.history]) {
+    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.watchProject, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove, deps.editing.edit, deps.editing.undo, deps.editing.redo, deps.editing.history, deps.agent.state, deps.agent.ask, deps.agent.cancelRequest, deps.agent.preview, deps.agent.accept, deps.agent.dismiss, deps.agent.revert, deps.agent.reset, deps.agent.setSelection, deps.agent.clearSelection]) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -650,6 +673,149 @@ describe("registerHandlers", () => {
       expect((err as Error).name).toBe("UserFacingError");
       expect((err as Error).message).toBe("Check the brain details and try again");
       expect(deps.saveBrain).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the agent loop", () => {
+    const here = "/real/a"; // what the fake openProject hands back
+    const sel = { projectPath: here, boardId: "screens", artboardId: "home", nodeId: "title" };
+
+    it("refuses every agent call until this window has opened the project, and for any other folder", async () => {
+      const { call, deps } = setup();
+      const attempts: Array<[string, unknown]> = [
+        [CHANNELS.agentState, here],
+        [CHANNELS.agentAsk, { projectPath: here, boardId: "b", nodeId: null, text: "Hi" }],
+        [CHANNELS.agentCancelRequest, { projectPath: here, id: "r" }],
+        [CHANNELS.agentPreview, { projectPath: here, id: "s" }],
+        [CHANNELS.agentAccept, { projectPath: here, id: "s" }],
+        [CHANNELS.agentDismiss, { projectPath: here, id: "s" }],
+        [CHANNELS.agentRevert, { projectPath: here, id: "a" }],
+        [CHANNELS.agentSetSelection, sel],
+        [CHANNELS.agentReset, here],
+      ];
+      for (const [channel, input] of attempts) await expect(call(channel, input), channel).rejects.toThrow(/isn't open in this window/);
+      await call(CHANNELS.projectsOpen, "/p/a");
+      for (const [channel, input] of attempts) await call(channel, input);
+      await expect(call(CHANNELS.agentState, "/somewhere/else")).rejects.toThrow(/isn't open in this window/);
+      expect(deps.agent.state).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not let another window use a project this one opened", async () => {
+      const { call, callFrom, deps, send } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      const other = makeSender({ destroyed: false, trusted: true } as { destroyed: boolean }, send);
+      await expect(callFrom({ sender: other.sender, senderFrame: null }, CHANNELS.agentState, here)).rejects.toThrow(/isn't open/);
+      expect(deps.agent.state).not.toHaveBeenCalled();
+    });
+
+    it("counts a created project as open", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsCreate, { name: "A", parentDir: "/p" });
+      await expect(call(CHANNELS.agentState, created.path)).resolves.toEqual(okAgent);
+      expect(deps.agent.state).toHaveBeenCalledWith(created.path);
+    });
+
+    it("passes valid input through, and returns what the service returns", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      await call(CHANNELS.agentAsk, { projectPath: here, boardId: "screens", nodeId: "title", text: "Friendlier" });
+      expect(deps.agent.ask).toHaveBeenCalledWith({ projectPath: here, boardId: "screens", nodeId: "title", text: "Friendlier" });
+      await expect(call(CHANNELS.agentAccept, { projectPath: here, id: "s1" })).resolves.toEqual({ result: editResult, agent: okAgent });
+      await expect(call(CHANNELS.agentPreview, { projectPath: here, id: "s1" })).resolves.toEqual({ board: fakeBoard });
+      await call(CHANNELS.agentCancelRequest, { projectPath: here, id: "r1" });
+      await call(CHANNELS.agentDismiss, { projectPath: here, id: "s1" });
+      await call(CHANNELS.agentRevert, { projectPath: here, id: "a1" });
+      await call(CHANNELS.agentReset, here);
+      for (const fn of [deps.agent.cancelRequest, deps.agent.dismiss, deps.agent.revert, deps.agent.preview, deps.agent.accept]) expect(fn).toHaveBeenCalledOnce();
+      expect(deps.agent.reset).toHaveBeenCalledWith(here);
+    });
+
+    it("refuses bad input with a plain message, and never reaches the service", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      const bad: Array<[string, unknown[]]> = [
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: null, text: "" }]],
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: null, text: "x".repeat(4001) }]],
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: null, text: "Hi", extra: 1 }]],
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "", nodeId: null, text: "Hi" }]],
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: 5, text: "Hi" }]],
+        [CHANNELS.agentAsk, [{ projectPath: "relative", boardId: "b", nodeId: null, text: "Hi" }]],
+        [CHANNELS.agentAsk, [{ projectPath: "\\\\host\\share", boardId: "b", nodeId: null, text: "Hi" }]],
+        [CHANNELS.agentAsk, []],
+        [CHANNELS.agentAccept, [{ projectPath: here }]],
+        [CHANNELS.agentAccept, [{ projectPath: here, id: "" }]],
+        [CHANNELS.agentAccept, [{ projectPath: here, id: "s", steps: [] }]],
+        [CHANNELS.agentRevert, [{ projectPath: here, id: "x".repeat(201) }]],
+        [CHANNELS.agentDismiss, [{ projectPath: here, id: "s" }, "extra"]],
+        [CHANNELS.agentState, ["../x"]],
+        [CHANNELS.agentSetSelection, [{ projectPath: here, boardId: "b" }]],
+        [CHANNELS.agentSetSelection, [{ projectPath: here, boardId: null, nodeId: "n" }]],
+        [CHANNELS.agentSetSelection, [{ projectPath: here, boardId: "b", artboardId: 1, nodeId: null }]],
+      ];
+      for (const [channel, args] of bad) {
+        const err = await call(channel, ...args).catch((e: Error) => e);
+        expect((err as Error).name, `${channel} ${JSON.stringify(args)}`).toBe("UserFacingError");
+      }
+      const ask = await call(CHANNELS.agentAsk, { projectPath: here, boardId: "b", nodeId: null, text: "" }).catch((e: Error) => e);
+      expect((ask as Error).message).toBe("Write what you'd like changed first");
+      for (const fn of [deps.agent.ask, deps.agent.accept, deps.agent.revert, deps.agent.dismiss, deps.agent.setSelection]) expect(fn).not.toHaveBeenCalled();
+    });
+
+    it("takes both forms of setSelection, and clears when the board is null", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      await call(CHANNELS.agentSetSelection, sel);
+      expect(deps.agent.setSelection).toHaveBeenLastCalledWith(sel);
+      await call(CHANNELS.agentSetSelection, { projectPath: here, boardId: null });
+      expect(deps.agent.setSelection).toHaveBeenLastCalledWith({ projectPath: here, boardId: null });
+    });
+
+    it("clears the selection of the old project when the window opens another, but not for the same one", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      await call(CHANNELS.projectsOpen, "/p/a");
+      expect(deps.agent.clearSelection).not.toHaveBeenCalled();
+      deps.openProject.mockResolvedValueOnce({ project: fakeProject, path: "/real/b" });
+      await call(CHANNELS.projectsOpen, "/p/b");
+      expect(deps.agent.clearSelection).toHaveBeenCalledTimes(1);
+      expect(deps.agent.clearSelection).toHaveBeenCalledWith(expect.stringMatching(/real.a$/));
+      await expect(call(CHANNELS.agentState, here)).rejects.toThrow(/isn't open/); // the old one no longer works
+    });
+
+    it("clears the selection when the window closes", async () => {
+      const { call, deps, fake } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      fake.destroy();
+      expect(deps.agent.clearSelection).toHaveBeenCalledWith(expect.stringMatching(/real.a$/));
+    });
+
+    it("sends the agent state on agent:changed when the agent file changes, only while watching and only to its window", async () => {
+      const { call, deps, send, watchers, fake } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      await call(CHANNELS.projectsWatch, here);
+      expect(deps.watchProject).toHaveBeenCalledWith(here, expect.any(Function), expect.any(Function));
+      watchers[0]?.emitAgent();
+      await vi.waitFor(() => expect(send).toHaveBeenCalledWith(CHANNELS.agentChanged, { projectPath: here, state: okAgent }));
+      send.mockClear();
+      await call(CHANNELS.projectsUnwatch);
+      watchers[0]?.emitAgent();
+      await new Promise((done) => setTimeout(done, 20));
+      expect(send).not.toHaveBeenCalled();
+      await call(CHANNELS.projectsWatch, here);
+      fake.destroy();
+      watchers[1]?.emitAgent();
+      await new Promise((done) => setTimeout(done, 20));
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the state can't be read", async () => {
+      const { call, deps, send, watchers } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      await call(CHANNELS.projectsWatch, here);
+      deps.agent.state.mockRejectedValueOnce(new Error("nope"));
+      watchers[0]?.emitAgent();
+      await new Promise((done) => setTimeout(done, 20));
+      expect(send).not.toHaveBeenCalledWith(CHANNELS.agentChanged, expect.anything());
     });
   });
 

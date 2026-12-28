@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_LIMITS, BoardKind, BoardLink, ProjectName, type BoardOperation, type Project } from "@atelier/schema";
+import { BOARD_LIMITS, BoardKind, BoardLink, ProjectName, type Board, type BoardOperation, type Project } from "@atelier/schema";
 
 export type AuthStatus =
   | { state: "cli-missing" }
@@ -73,6 +73,68 @@ export type EditResult = {
   seq: number;
 };
 
+// ---- the agent loop ----
+// Requests the person makes, suggestions and edits the person's own Claude Code makes, and what is selected now.
+// All of it lives in atelier.agent.json next to the project; the renderer only ever sees these plain shapes (never steps).
+
+/** Who made a change. An agent's name is the one its MCP client reported, cleaned up and at most 60 characters. */
+export type AgentBy = { kind: "person" } | { kind: "agent"; name: string };
+
+export type AgentRequestInfo = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  boardId: string;
+  /** The node the person had selected, named as the project names it now (not as the renderer said). */
+  selection: { nodeId: string; name: string } | null;
+  text: string;
+  status: "queued" | "working" | "done" | "cancelled";
+  by?: string;
+  note?: string;
+};
+
+export type AgentSuggestionInfo = {
+  id: string;
+  requestId?: string;
+  boardId: string;
+  nodeId: string;
+  title: string;
+  reason: string;
+  by: string;
+  createdAt: string;
+  status: "pending" | "accepted" | "dismissed";
+  decidedAt?: string;
+  /** What accepting would do, in plain words, one line each (at most 12). */
+  changes: string[];
+  /** Why a pending suggestion no longer fits the project as it is now, or null when it still does (or is decided). */
+  stale: string | null;
+};
+
+export type AgentActivityInfo = {
+  id: string;
+  at: string;
+  by: AgentBy;
+  boardId: string;
+  nodeIds: string[];
+  summary: string;
+  via: "edit" | "suggestion" | "patch";
+  /** False when it was reverted already, or was too large to keep its steps. */
+  canRevert: boolean;
+  revertedAt?: string;
+};
+
+/** Lists are in the order they were added (oldest first). `broken`: the file can't be used and was left alone; `reset` starts a new one. */
+export type AgentState =
+  | { status: "ok"; requests: AgentRequestInfo[]; suggestions: AgentSuggestionInfo[]; activity: AgentActivityInfo[] }
+  | { status: "broken"; message: string }; // safe to show
+
+/** Sent when atelier.agent.json changes on disk, whoever changed it. A project change alone sends nothing: call `state` again then, because `stale` depends on the project. */
+export type AgentChange = { projectPath: string; state: AgentState };
+
+export type AgentSelectionInput =
+  | { projectPath: string; boardId: string; artboardId: string | null; nodeId: string | null }
+  | { projectPath: string; boardId: null };
+
 export interface AtelierApi {
   auth: {
     status(): Promise<AuthStatus>;
@@ -93,6 +155,18 @@ export interface AtelierApi {
     watch(path: string): Promise<ProjectChange>; // starts watching (replacing any earlier watch of this window) and returns what is on disk now
     unwatch(): Promise<void>; // always resolves
     onChanged(cb: (change: ProjectChange) => void): () => void; // atelier.json changed on disk; returns unsubscribe
+  };
+  agent: {
+    state(projectPath: string): Promise<AgentState>; // rejects only when the project isn't open in this window
+    onChanged(cb: (change: AgentChange) => void): () => void; // returns unsubscribe
+    ask(input: { projectPath: string; boardId: string; nodeId: string | null; text: string }): Promise<AgentState>; // adds a queued request
+    cancelRequest(input: { projectPath: string; id: string }): Promise<AgentState>; // only while queued or working
+    preview(input: { projectPath: string; id: string }): Promise<{ board: Board }>; // the board as it would be; nothing is saved
+    accept(input: { projectPath: string; id: string }): Promise<{ result: EditResult; agent: AgentState }>; // rejects with a plain message when it no longer fits; it then stays pending
+    dismiss(input: { projectPath: string; id: string }): Promise<AgentState>;
+    revert(input: { projectPath: string; id: string }): Promise<{ result: EditResult; agent: AgentState }>;
+    setSelection(input: AgentSelectionInput): Promise<void>; // debounced in main (150 ms, latest wins); boardId null clears it
+    reset(projectPath: string): Promise<AgentState>; // only does anything to a broken file: sets it aside and starts a new one
   };
   account: {
     status(): Promise<AccountStatus>; // restores a saved session
@@ -300,6 +374,21 @@ export const projectEditSchema = z.discriminatedUnion("type", [
 export type ProjectEditInput = z.output<typeof projectEditSchema>;
 
 export const projectsEditInputSchema = z.object({ projectPath: absolutePathSchema, edit: projectEditSchema }).strict();
+
+// ---- agent input ----
+
+const nodeRef = z.string().min(1).max(1000);
+export const AGENT_REQUEST_TEXT_MAX = 2000;
+
+export const agentStateInputSchema = absolutePathSchema;
+export const agentAskInputSchema = z
+  .object({ projectPath: absolutePathSchema, boardId: nodeRef, nodeId: nodeRef.nullable(), text: z.string().min(1).max(AGENT_REQUEST_TEXT_MAX * 2) })
+  .strict(); // the text is trimmed and cleaned in main; the generous cap here only keeps absurd input out
+export const agentIdInputSchema = z.object({ projectPath: absolutePathSchema, id: z.string().min(1).max(200) }).strict();
+export const agentSelectionInputSchema = z.union([
+  z.object({ projectPath: absolutePathSchema, boardId: nodeRef, artboardId: nodeRef.nullable(), nodeId: nodeRef.nullable() }).strict(),
+  z.object({ projectPath: absolutePathSchema, boardId: z.null() }).strict(),
+]);
 
 /** Handlers with no input still reject stray arguments from the renderer. */
 export const noInputSchema = z.tuple([]);
