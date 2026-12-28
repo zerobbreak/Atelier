@@ -135,6 +135,26 @@ export const BoardPosition = z
   .strict();
 export type BoardPosition = z.infer<typeof BoardPosition>;
 
+/** Most arrows one flow board may hold. */
+export const MAX_FLOW_EDGES = 500;
+export const MAX_FLOW_LABEL_LENGTH = 80;
+
+/** An arrow between two steps of a flow board. `from` and `to` are step node ids. Absent `kind` means "next". */
+export const FlowEdge = z
+  .object({
+    id: z.string(),
+    from: z.string(),
+    to: z.string(),
+    label: z.string().max(MAX_FLOW_LABEL_LENGTH).optional(),
+    kind: z.enum(["next", "return"]).optional(),
+  })
+  .strict();
+export type FlowEdge = z.infer<typeof FlowEdge>;
+
+/** The screen a flow step shows: an artboard of a board of kind `screens`. */
+export const ScreenRef = z.object({ boardId: z.string(), nodeId: z.string() }).strict();
+export type ScreenRef = z.infer<typeof ScreenRef>;
+
 export const Board = z
   .object({
     id: z.string(),
@@ -144,6 +164,16 @@ export const Board = z
     chatIds: z.array(z.string()),
     // Optional so files written before the canvas existed still open unchanged. Keys are node ids; unknown ids are ignored.
     layout: z.record(z.string(), BoardPosition).optional(),
+    // Optional so files written before flows had arrows still open unchanged. Only boards of kind "flow" use it.
+    // In a flow board a flow is an artboard and its steps are the artboard's direct children.
+    flow: z
+      .object({
+        edges: z.array(FlowEdge).max(MAX_FLOW_EDGES),
+        // Keyed by step node id.
+        screens: z.record(z.string(), ScreenRef).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type Board = z.infer<typeof Board>;

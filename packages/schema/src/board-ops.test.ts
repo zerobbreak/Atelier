@@ -122,7 +122,7 @@ describe("BoardOperation as a tool schema", () => {
       anyOf?: Array<{ properties: Record<string, { description?: string }> }>;
     };
     const branches = schema.oneOf ?? schema.anyOf ?? [];
-    expect(branches).toHaveLength(6);
+    expect(branches).toHaveLength(10);
     for (const branch of branches) {
       for (const [name, prop] of Object.entries(branch.properties)) {
         expect(prop.description, `property ${name}`).toBeTruthy();

@@ -80,3 +80,12 @@ export function artboardsOf(board: Board): Node[] {
   if (kids.some((k) => k.type === "frame")) return kids;
   return [root];
 }
+
+/**
+ * The flows of a board of kind `flow`: each artboard is one flow and its steps are its direct children.
+ * Any other kind of board has none. Tolerant like the helpers above: odd data gives fewer steps, never an error.
+ */
+export function flowsOf(board: Board): Array<{ artboard: Node; steps: Node[] }> {
+  if ((board as { kind?: unknown } | null | undefined)?.kind !== "flow") return [];
+  return artboardsOf(board).map((artboard) => ({ artboard, steps: childrenOf(artboard).filter(isNodeLike) }));
+}
