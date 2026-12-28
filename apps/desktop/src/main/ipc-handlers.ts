@@ -19,9 +19,11 @@ import {
   type CreateProjectInput,
   type LinkedArtifact,
   type OpenedProject,
+  type ProjectChange,
   type RecentProject,
 } from "../shared/ipc.ts";
 import { LOCAL_ARTIFACT_MESSAGES } from "./local-artifacts.ts";
+import type { ProjectWatcher } from "./project-watcher.ts";
 import { UserFacingError } from "./projects.ts";
 
 /** A plain message for bad sign-up/sign-in input. Never echoes the input (it may contain a password). */
@@ -38,8 +40,23 @@ export interface IpcMainLike {
   handle(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => unknown): void;
 }
 
+/** The part of a navigation event the project watcher needs. */
+export interface NavigationDetailsLike {
+  isMainFrame: boolean;
+  isSameDocument: boolean;
+}
+
 export interface IpcEventLike {
-  sender: { send(channel: string, ...args: unknown[]): void; isDestroyed(): boolean; mainFrame: unknown };
+  sender: {
+    send(channel: string, ...args: unknown[]): void;
+    isDestroyed(): boolean;
+    mainFrame: unknown;
+    /** Lifecycle hooks (a real WebContents has them). Without them a watch ends only on unwatch or a new watch. */
+    once?(event: "destroyed", listener: () => void): unknown;
+    on?(event: "did-start-navigation", listener: (details: NavigationDetailsLike) => void): unknown;
+    removeListener?(event: "destroyed", listener: () => void): unknown;
+    removeListener?(event: "did-start-navigation", listener: (details: NavigationDetailsLike) => void): unknown;
+  };
   senderFrame: { url: string } | null;
 }
 
@@ -62,6 +79,8 @@ export interface HandlerDeps {
     signOut(): Promise<AccountStatus>;
   };
   apiHealth(): Promise<ApiHealth>;
+  /** Starts watching a project folder's atelier.json. `onChange` is only called until the returned watcher is closed. */
+  watchProject(path: string, onChange: (change: ProjectChange) => void): ProjectWatcher;
   /** Saves the person-edited part of the brain into the project's atelier.json and returns the saved project. */
   saveBrain(path: string, brain: z.output<typeof projectsSaveBrainInputSchema>["brain"]): Promise<Project>;
   /** Claude artifact links, stored in the project's own atelier.json (no account, no network). */
@@ -72,8 +91,21 @@ export interface HandlerDeps {
   };
 }
 
+/** One project watch per window. `stop` is safe to call more than once. */
+interface ActiveWatch {
+  active: boolean;
+  stop(): void;
+}
+
 /** Register every IPC handler. Each one parses its input with a Zod schema before touching a module. */
 export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void {
+  // Keyed by the window's webContents, so one window can never end or read another window's watch.
+  const watches = new WeakMap<object, ActiveWatch>();
+
+  const stopWatching = (sender: object): void => {
+    watches.get(sender)?.stop();
+  };
+
   const handle = (channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => unknown): void => {
     ipcMain.handle(channel, (event, ...args) => {
       if (!deps.isTrustedSender(event)) throw new Error("Untrusted IPC sender");
@@ -123,6 +155,46 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
     if (!parsed.success) throw new UserFacingError("Check the brain details and try again");
     const { projectPath, brain } = parsed.data[0];
     return deps.saveBrain(projectPath, brain);
+  });
+
+  handle(CHANNELS.projectsWatch, async (event, ...args) => {
+    const [path] = z.tuple([openProjectInputSchema]).parse(args);
+    const sender = event.sender;
+    stopWatching(sender); // a second watch replaces the first, which must not send again
+
+    const entry: ActiveWatch = { active: true, stop: () => undefined };
+    const onGone = (): void => entry.stop();
+    const onNavigate = (details: NavigationDetailsLike): void => {
+      if (details.isMainFrame && !details.isSameDocument) entry.stop(); // reload or navigation: the page that asked is gone
+    };
+    let watcher: ProjectWatcher;
+    try {
+      watcher = deps.watchProject(path, (change) => {
+        if (entry.active && !sender.isDestroyed()) sender.send(CHANNELS.projectsChanged, change);
+      });
+    } catch {
+      throw new UserFacingError("Couldn't watch this project for changes");
+    }
+    entry.stop = () => {
+      if (!entry.active) return;
+      entry.active = false;
+      if (watches.get(sender) === entry) watches.delete(sender);
+      watcher.close();
+      if (!sender.isDestroyed()) {
+        sender.removeListener?.("destroyed", onGone);
+        sender.removeListener?.("did-start-navigation", onNavigate);
+      }
+    };
+    watches.set(sender, entry);
+    sender.once?.("destroyed", onGone);
+    sender.on?.("did-start-navigation", onNavigate);
+
+    return watcher.current();
+  });
+
+  handle(CHANNELS.projectsUnwatch, async (event, ...args) => {
+    noInputSchema.parse(args);
+    stopWatching(event.sender);
   });
 
   handle(CHANNELS.openExternal, async (_e, ...args) => {

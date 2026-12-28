@@ -6,6 +6,7 @@ import { createApiClient } from "./api-client.ts";
 import { registerHandlers } from "./ipc-handlers.ts";
 import { createLocalArtifacts } from "./local-artifacts.ts";
 import { createProject, listRecent, openProject, readProject, saveBrain, updateProject } from "./projects.ts";
+import { watchProject } from "./project-watcher.ts";
 import { publicConfig } from "./public-config.ts";
 import { isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
 
@@ -74,6 +75,7 @@ registerHandlers(ipcMain, {
   account,
   apiHealth: () => apiClient.health(),
   saveBrain,
+  watchProject: (path, onChange) => watchProject(path, onChange, { readProject }),
   // Stored in the project folder. The Atelier account and Neon Function stay wired above for a later,
   // optional cloud sync, but no project data is sent to them.
   artifacts: createLocalArtifacts({ readProject, updateProject }),

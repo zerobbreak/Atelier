@@ -1,6 +1,6 @@
 import { vi, type Mock } from "vitest";
 import type { Project } from "@atelier/schema";
-import type { AtelierApi, AuthStatus, OpenedProject, RecentProject } from "../../shared/ipc.ts";
+import type { AtelierApi, AuthStatus, OpenedProject, ProjectChange, RecentProject } from "../../shared/ipc.ts";
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -48,6 +48,11 @@ export type MockApi = {
   create: Mock<AtelierApi["projects"]["create"]>;
   open: Mock<AtelierApi["projects"]["open"]>;
   saveBrain: Mock<AtelierApi["projects"]["saveBrain"]>;
+  watch: Mock<AtelierApi["projects"]["watch"]>;
+  unwatch: Mock<AtelierApi["projects"]["unwatch"]>;
+  onChanged: Mock<AtelierApi["projects"]["onChanged"]>;
+  unsubscribeChanged: Mock<() => void>;
+  emitChanged: (change: ProjectChange) => void;
   openExternal: Mock<AtelierApi["openExternal"]>;
   apiHealth: Mock<AtelierApi["api"]["health"]>;
   accountStatus: Mock<AtelierApi["account"]["status"]>;
@@ -80,6 +85,18 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
   const saveBrain = vi.fn<AtelierApi["projects"]["saveBrain"]>(async ({ brain }) =>
     makeProject({ brain: { ...brain, rules: brain.rules, componentMap: [] } }),
   );
+  // Resolves with the project as it is "on disk"; tests emit later changes with emitChanged.
+  const watch = vi.fn<AtelierApi["projects"]["watch"]>(async (path) => ({ path, state: "ok", project: makeProject() }));
+  const unwatch = vi.fn<AtelierApi["projects"]["unwatch"]>(async () => undefined);
+  const unsubscribeChanged = vi.fn<() => void>();
+  const changedCallbacks = new Set<(change: ProjectChange) => void>();
+  const onChanged = vi.fn<AtelierApi["projects"]["onChanged"]>((cb) => {
+    changedCallbacks.add(cb);
+    return () => {
+      changedCallbacks.delete(cb);
+      unsubscribeChanged();
+    };
+  });
   const openExternal = vi.fn<AtelierApi["openExternal"]>(async () => undefined);
   const apiHealth = vi.fn<AtelierApi["api"]["health"]>(async () => ({ state: "signed-out" }));
   const accountStatus = vi.fn<AtelierApi["account"]["status"]>(async () => ({ state: "signed-out" }));
@@ -94,7 +111,7 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
 
   const api: AtelierApi = {
     auth: { status, login, cancelLogin, onLoginUrl },
-    projects: { listRecent, pickFolder, create, open, saveBrain },
+    projects: { listRecent, pickFolder, create, open, saveBrain, watch, unwatch, onChanged },
     account: { status: accountStatus, signUp: accountSignUp, signIn: accountSignIn, signOut: accountSignOut },
     api: { health: apiHealth },
     artifacts: { list: artifactsList, add: artifactsAdd, remove: artifactsRemove },
@@ -115,6 +132,13 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     create,
     open,
     saveBrain,
+    watch,
+    unwatch,
+    onChanged,
+    unsubscribeChanged,
+    emitChanged: (change) => {
+      for (const cb of [...changedCallbacks]) cb(change);
+    },
     openExternal,
     apiHealth,
     accountStatus,

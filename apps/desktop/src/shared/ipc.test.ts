@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHANNELS,
+  INVOKE_CHANNELS,
   artifactsAddInputSchema,
   artifactsListInputSchema,
   artifactsRemoveInputSchema,
@@ -165,5 +167,26 @@ describe("artifacts input schemas", () => {
     expect(artifactsRemoveInputSchema.safeParse({ projectPath, artifactId: "1" }).success).toBe(false);
     expect(artifactsRemoveInputSchema.safeParse({ projectPath, artifactId: "../x" }).success).toBe(false);
     expect(artifactsRemoveInputSchema.safeParse({ projectPath, artifactId, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe("project watch channels", () => {
+  it("names the watch channels and keeps the event out of the invoke list", () => {
+    expect(CHANNELS.projectsWatch).toBe("projects:watch");
+    expect(CHANNELS.projectsUnwatch).toBe("projects:unwatch");
+    expect(CHANNELS.projectsChanged).toBe("projects:changed");
+    expect(INVOKE_CHANNELS).toContain(CHANNELS.projectsWatch);
+    expect(INVOKE_CHANNELS).toContain(CHANNELS.projectsUnwatch);
+    expect(INVOKE_CHANNELS).not.toContain(CHANNELS.projectsChanged);
+  });
+
+  it("every channel name is unique", () => {
+    const values = Object.values(CHANNELS);
+    expect(new Set(values).size).toBe(values.length);
+  });
+
+  it("watch uses the same path rules as open", () => {
+    expect(openProjectInputSchema.safeParse("\\\\server\\share\\p").success).toBe(false);
+    expect(openProjectInputSchema.safeParse("C:\\Users\\me\\p").success).toBe(true);
   });
 });

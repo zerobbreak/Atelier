@@ -9,6 +9,9 @@ export const CHANNELS = {
   projectsCreate: "projects:create",
   projectsOpen: "projects:open",
   projectsSaveBrain: "projects:save-brain",
+  projectsWatch: "projects:watch",
+  projectsUnwatch: "projects:unwatch",
+  projectsChanged: "projects:changed", // main to renderer event
   openExternal: "app:open-external",
   accountStatus: "account:status",
   accountSignUp: "account:sign-up",
@@ -32,6 +35,8 @@ export const INVOKE_CHANNELS: readonly Channel[] = [
   CHANNELS.projectsCreate,
   CHANNELS.projectsOpen,
   CHANNELS.projectsSaveBrain,
+  CHANNELS.projectsWatch,
+  CHANNELS.projectsUnwatch,
   CHANNELS.openExternal,
   CHANNELS.accountStatus,
   CHANNELS.accountSignUp,

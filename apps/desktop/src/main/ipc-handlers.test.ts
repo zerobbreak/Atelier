@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { CHANNELS, INVOKE_CHANNELS } from "../shared/ipc.ts";
 import type { Project } from "@atelier/schema";
 import { UserFacingError } from "./projects.ts";
-import { registerHandlers, type HandlerDeps, type IpcEventLike } from "./ipc-handlers.ts";
+import { registerHandlers, type HandlerDeps, type IpcEventLike, type NavigationDetailsLike } from "./ipc-handlers.ts";
+import type { ProjectChange } from "../shared/ipc.ts";
+import type { ProjectWatcher } from "./project-watcher.ts";
 
 type Listener = (event: IpcEventLike, ...args: unknown[]) => unknown;
 
@@ -21,15 +23,62 @@ const linked = {
   addedAt: "2026-12-18T10:00:00.000Z",
 };
 
+type FakeWatcher = ProjectWatcher & {
+  path: string;
+  emit: (change: ProjectChange) => void;
+  closed: boolean;
+};
+
+/** A webContents stand-in that records the lifecycle listeners the handlers add. */
+function makeSender(state: { destroyed: boolean }, send: (channel: string, ...args: unknown[]) => void) {
+  const destroyedListeners = new Set<() => void>();
+  const navigateListeners = new Set<(d: NavigationDetailsLike) => void>();
+  const sender: IpcEventLike["sender"] = {
+    send,
+    isDestroyed: () => state.destroyed,
+    mainFrame: {},
+    once: (_event, l) => void destroyedListeners.add(l),
+    on: (_event, l) => void navigateListeners.add(l),
+    removeListener: ((event: string, l: never) => {
+      if (event === "destroyed") destroyedListeners.delete(l);
+      else navigateListeners.delete(l);
+    }) as NonNullable<IpcEventLike["sender"]["removeListener"]>,
+  };
+  return {
+    sender,
+    destroyedListeners,
+    navigateListeners,
+    destroy: () => {
+      state.destroyed = true;
+      for (const l of [...destroyedListeners]) l();
+    },
+    navigate: (details: NavigationDetailsLike) => {
+      for (const l of [...navigateListeners]) l(details);
+    },
+  };
+}
+
 function setup() {
   const handlers = new Map<string, Listener>();
   const ipcMain = { handle: (channel: string, l: Listener) => void handlers.set(channel, l) };
   const send = vi.fn();
   const state = { destroyed: false, trusted: true };
-  const event: IpcEventLike = {
-    sender: { send, isDestroyed: () => state.destroyed, mainFrame: {} },
-    senderFrame: null,
-  };
+  const fake = makeSender(state, send);
+  const event: IpcEventLike = { sender: fake.sender, senderFrame: null };
+  const watchers: FakeWatcher[] = [];
+  const watchProject = vi.fn((path: string, onChange: (c: ProjectChange) => void): ProjectWatcher => {
+    const w: FakeWatcher = {
+      path,
+      closed: false,
+      emit: onChange,
+      current: async () => ({ path, state: "ok", project: fakeProject }),
+      close: () => {
+        w.closed = true;
+      },
+    };
+    watchers.push(w);
+    return w;
+  });
   const deps = {
     userDataDir: "/ud",
     isTrustedSender: vi.fn(() => state.trusted),
@@ -52,6 +101,7 @@ function setup() {
     },
     apiHealth: vi.fn(async () => ({ state: "not-configured" as const })),
     saveBrain: vi.fn(async (_path: string, _brain: unknown) => fakeProject),
+    watchProject,
     artifacts: {
       list: vi.fn(async (_p: string) => ({ state: "ok" as const, items: [] })),
       add: vi.fn(async (_p: string, _i: { url: string; title?: string | undefined }) => linked),
@@ -64,7 +114,12 @@ function setup() {
     if (!h) throw new Error(`no handler for ${channel}`);
     return Promise.resolve().then(() => h(event, ...args));
   };
-  return { handlers, deps, call, send, state };
+  const callFrom = (otherEvent: IpcEventLike, channel: string, ...args: unknown[]) => {
+    const h = handlers.get(channel);
+    if (!h) throw new Error(`no handler for ${channel}`);
+    return Promise.resolve().then(() => h(otherEvent, ...args));
+  };
+  return { handlers, deps, call, callFrom, send, state, fake, watchers };
 }
 
 describe("registerHandlers", () => {
@@ -168,7 +223,7 @@ describe("registerHandlers", () => {
     for (const channel of handlers.keys()) {
       await expect(call(channel, "https://claude.com/x")).rejects.toThrow("Untrusted");
     }
-    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove]) {
+    for (const fn of [deps.getAuthStatus, deps.login, deps.cancelLogin, deps.listRecent, deps.createProject, deps.openProject, deps.pickFolder, deps.openExternal, deps.apiHealth, deps.account.status, deps.account.signUp, deps.account.signIn, deps.account.signOut, deps.saveBrain, deps.watchProject, deps.artifacts.list, deps.artifacts.add, deps.artifacts.remove]) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -178,6 +233,153 @@ describe("registerHandlers", () => {
     state.destroyed = true;
     await call(CHANNELS.authLogin);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  describe("projects:watch and projects:unwatch", () => {
+    const folder = "/p/harbor";
+    const change = (path: string): ProjectChange => ({ path, state: "ok", project: fakeProject });
+
+    it("starts a watcher for the folder and returns what is on disk now", async () => {
+      const { call, deps, watchers } = setup();
+      await expect(call(CHANNELS.projectsWatch, folder)).resolves.toEqual(change(folder));
+      expect(deps.watchProject).toHaveBeenCalledOnce();
+      expect(watchers[0]?.path).toBe(folder);
+    });
+
+    it("sends changes to the window that asked, on the projects:changed channel", async () => {
+      const { call, send, watchers } = setup();
+      await call(CHANNELS.projectsWatch, folder);
+      watchers[0]?.emit({ path: folder, state: "error", message: "Broken" });
+      expect(send).toHaveBeenCalledWith(CHANNELS.projectsChanged, { path: folder, state: "error", message: "Broken" });
+    });
+
+    it.each([
+      ["a relative path", "rel/dir"],
+      ["a .. path", "C:\\a\\..\\b"],
+      ["a UNC path", "\\\\server\\share\\p"],
+      ["a // network path", "//server/share/p"],
+      ["a device path", "\\\\?\\C:\\x"],
+      ["an empty string", ""],
+      ["a number", 5],
+      ["an object", { path: folder }],
+    ])("rejects %s before starting a watcher", async (_label, bad) => {
+      const { call, deps } = setup();
+      await expect(call(CHANNELS.projectsWatch, bad)).rejects.toThrow();
+      await expect(call(CHANNELS.projectsWatch)).rejects.toThrow();
+      await expect(call(CHANNELS.projectsWatch, folder, "extra")).rejects.toThrow();
+      expect(deps.watchProject).not.toHaveBeenCalled();
+    });
+
+    it("rejects an untrusted sender before reading the path", async () => {
+      const { call, deps, state } = setup();
+      state.trusted = false;
+      await expect(call(CHANNELS.projectsWatch, folder)).rejects.toThrow("Untrusted");
+      await expect(call(CHANNELS.projectsUnwatch)).rejects.toThrow("Untrusted");
+      expect(deps.watchProject).not.toHaveBeenCalled();
+    });
+
+    it("a second watch closes the first, which then sends nothing", async () => {
+      const { call, send, watchers } = setup();
+      await call(CHANNELS.projectsWatch, "/p/one");
+      await call(CHANNELS.projectsWatch, "/p/two");
+      expect(watchers).toHaveLength(2);
+      expect(watchers[0]?.closed).toBe(true);
+      expect(watchers[1]?.closed).toBe(false);
+      watchers[0]?.emit(change("/p/one"));
+      expect(send).not.toHaveBeenCalled();
+      watchers[1]?.emit(change("/p/two"));
+      expect(send).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledWith(CHANNELS.projectsChanged, change("/p/two"));
+    });
+
+    it("two quick watch calls leave only the second watching", async () => {
+      const { call, send, watchers } = setup();
+      const first = call(CHANNELS.projectsWatch, "/p/one");
+      const second = call(CHANNELS.projectsWatch, "/p/two");
+      await Promise.all([first, second]);
+      expect(watchers.filter((w) => !w.closed).map((w) => w.path)).toEqual(["/p/two"]);
+      for (const w of watchers) w.emit(change(w.path));
+      expect(send.mock.calls.map((c) => (c[1] as ProjectChange).path)).toEqual(["/p/two"]);
+    });
+
+    it("unwatch closes the watcher, sends nothing afterwards and always resolves", async () => {
+      const { call, send, watchers } = setup();
+      await expect(call(CHANNELS.projectsUnwatch)).resolves.toBeUndefined(); // nothing to stop
+      await call(CHANNELS.projectsWatch, folder);
+      await expect(call(CHANNELS.projectsUnwatch)).resolves.toBeUndefined();
+      expect(watchers[0]?.closed).toBe(true);
+      watchers[0]?.emit(change(folder));
+      expect(send).not.toHaveBeenCalled();
+      await expect(call(CHANNELS.projectsUnwatch)).resolves.toBeUndefined();
+      await expect(call(CHANNELS.projectsUnwatch, "extra")).rejects.toThrow();
+    });
+
+    it("never sends to a destroyed window, and closes the watcher when the window goes away", async () => {
+      const { call, send, watchers, fake } = setup();
+      await call(CHANNELS.projectsWatch, folder);
+      expect(fake.destroyedListeners.size).toBe(1);
+      fake.destroy();
+      expect(watchers[0]?.closed).toBe(true);
+      watchers[0]?.emit(change(folder));
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("does not send when the window is already destroyed even if the watcher was not closed", async () => {
+      const { call, send, watchers, state } = setup();
+      await call(CHANNELS.projectsWatch, folder);
+      state.destroyed = true; // destroyed without the event reaching us
+      watchers[0]?.emit(change(folder));
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("stops watching when the page reloads or navigates, but not for in-page navigation or subframes", async () => {
+      const { call, watchers, fake } = setup();
+      await call(CHANNELS.projectsWatch, folder);
+      fake.navigate({ isMainFrame: true, isSameDocument: true });
+      fake.navigate({ isMainFrame: false, isSameDocument: false });
+      expect(watchers[0]?.closed).toBe(false);
+      fake.navigate({ isMainFrame: true, isSameDocument: false });
+      expect(watchers[0]?.closed).toBe(true);
+      expect(fake.navigateListeners.size).toBe(0);
+      expect(fake.destroyedListeners.size).toBe(0);
+    });
+
+    it("keeps a watcher per window", async () => {
+      const { call, callFrom, send, watchers, state } = setup();
+      const otherSend = vi.fn();
+      const other = makeSender({ destroyed: false }, otherSend);
+      const otherEvent: IpcEventLike = { sender: other.sender, senderFrame: null };
+      expect(state.trusted).toBe(true);
+      await call(CHANNELS.projectsWatch, "/p/one");
+      await callFrom(otherEvent, CHANNELS.projectsWatch, "/p/two");
+      expect(watchers.map((w) => w.closed)).toEqual([false, false]);
+      watchers[0]?.emit(change("/p/one"));
+      watchers[1]?.emit(change("/p/two"));
+      expect(send).toHaveBeenCalledOnce();
+      expect(otherSend).toHaveBeenCalledOnce();
+      await callFrom(otherEvent, CHANNELS.projectsUnwatch);
+      expect(watchers.map((w) => w.closed)).toEqual([false, true]);
+    });
+
+    it("turns a watcher that cannot be created into a plain message", async () => {
+      const { call, deps } = setup();
+      deps.watchProject.mockImplementationOnce(() => {
+        throw new Error("EPERM: C:\\secret\\path");
+      });
+      const err = await call(CHANNELS.projectsWatch, folder).catch((e: Error) => e);
+      expect((err as Error).name).toBe("UserFacingError");
+      expect((err as Error).message).not.toMatch(/secret|EPERM/);
+    });
+
+    it("works with a sender that has no lifecycle hooks", async () => {
+      const { call, watchers, fake } = setup();
+      delete fake.sender.once;
+      delete fake.sender.on;
+      delete fake.sender.removeListener;
+      await call(CHANNELS.projectsWatch, folder);
+      await call(CHANNELS.projectsUnwatch);
+      expect(watchers[0]?.closed).toBe(true);
+    });
   });
 
   describe("artifacts (stored in the project folder)", () => {

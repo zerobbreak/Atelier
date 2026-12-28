@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { CHANNELS } from "../shared/channels.ts";
-import type { AtelierApi } from "../shared/ipc.ts";
+import type { AtelierApi, ProjectChange } from "../shared/ipc.ts";
+
+// Events come from main, but check the shape anyway: the page only ever sees a well-formed change.
+function isProjectChange(value: unknown): value is ProjectChange {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v["path"] !== "string") return false;
+  if (v["state"] === "ok") return typeof v["project"] === "object" && v["project"] !== null;
+  return v["state"] === "error" && typeof v["message"] === "string";
+}
 
 const api: AtelierApi = {
   auth: {
@@ -23,6 +32,17 @@ const api: AtelierApi = {
     create: (input) => ipcRenderer.invoke(CHANNELS.projectsCreate, input),
     open: (path) => ipcRenderer.invoke(CHANNELS.projectsOpen, path),
     saveBrain: (input) => ipcRenderer.invoke(CHANNELS.projectsSaveBrain, input),
+    watch: (path) => ipcRenderer.invoke(CHANNELS.projectsWatch, path),
+    unwatch: () => ipcRenderer.invoke(CHANNELS.projectsUnwatch),
+    onChanged: (cb) => {
+      const listener = (_event: unknown, change: unknown): void => {
+        if (isProjectChange(change)) cb(change);
+      };
+      ipcRenderer.on(CHANNELS.projectsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.projectsChanged, listener);
+      };
+    },
   },
   account: {
     status: () => ipcRenderer.invoke(CHANNELS.accountStatus),

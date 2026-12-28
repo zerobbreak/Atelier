@@ -35,6 +35,14 @@ export type OpenedProject = { project: Project; path: string };
 
 export type RecentProject = { name: string; path: string; openedAt: string };
 
+/**
+ * What is on disk in a watched project's atelier.json. `path` is exactly the string given to `watch`, so the
+ * renderer can ignore events for another project. On "error" the last good project stays valid.
+ */
+export type ProjectChange =
+  | { path: string; state: "ok"; project: Project }
+  | { path: string; state: "error"; message: string }; // safe to show
+
 export interface AtelierApi {
   auth: {
     status(): Promise<AuthStatus>;
@@ -48,6 +56,9 @@ export interface AtelierApi {
     create(input: { name: string; parentDir: string }): Promise<OpenedProject>;
     open(path: string): Promise<OpenedProject>; // path = project folder
     saveBrain(input: { projectPath: string; brain: BrainEdit }): Promise<Project>; // returns the saved project; rejects with a UserFacingError message
+    watch(path: string): Promise<ProjectChange>; // starts watching (replacing any earlier watch of this window) and returns what is on disk now
+    unwatch(): Promise<void>; // always resolves
+    onChanged(cb: (change: ProjectChange) => void): () => void; // atelier.json changed on disk; returns unsubscribe
   };
   account: {
     status(): Promise<AccountStatus>; // restores a saved session

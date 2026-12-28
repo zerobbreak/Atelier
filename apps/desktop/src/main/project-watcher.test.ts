@@ -1,0 +1,332 @@
+import { promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEmptyProject, type Project } from "@atelier/schema";
+import type { ProjectChange } from "../shared/ipc.ts";
+import { readProject, UserFacingError } from "./projects.ts";
+import { watchProject, type ProjectWatcher } from "./project-watcher.ts";
+
+// Real folders and the real loader: only the timings are shortened.
+const FAST = { debounceMs: 20, retryMs: 30 };
+const WAIT = { timeout: 8000, interval: 15 };
+const ID = "0b6a7a34-5d0a-4d0e-9c43-6a0f4c8a2b11";
+
+let root: string;
+let folder: string;
+const open: ProjectWatcher[] = [];
+
+beforeEach(async () => {
+  root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "atelier-watch-")));
+  folder = join(root, "project");
+  await fs.mkdir(folder);
+});
+
+afterEach(async () => {
+  for (const w of open.splice(0)) w.close();
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+function projectNamed(name: string): Project {
+  return createEmptyProject({ id: ID, name, now: "2026-12-01T10:00:00.000Z" });
+}
+
+const textOf = (name: string): string => JSON.stringify(projectNamed(name), null, 2) + "\n";
+const file = (dir = folder): string => join(dir, "atelier.json");
+
+async function overwrite(name: string, dir = folder): Promise<void> {
+  await fs.writeFile(file(dir), textOf(name), "utf8");
+}
+
+/** The way Atelier saves: a temp file next to the target, renamed over it. */
+async function replaceWithRename(name: string, dir = folder): Promise<void> {
+  const tmp = join(dir, `atelier.json.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
+  await fs.writeFile(tmp, textOf(name), "utf8");
+  await fs.rename(tmp, file(dir));
+}
+
+function start(
+  dir = folder,
+  deps: { readProject?: (p: string) => Promise<Project>; debounceMs?: number; retryMs?: number } = {},
+) {
+  const changes: ProjectChange[] = [];
+  const watcher = watchProject(dir, (c) => changes.push(c), { readProject, ...FAST, ...deps });
+  open.push(watcher);
+  return { watcher, changes };
+}
+
+const names = (changes: ProjectChange[]): string[] =>
+  changes.map((c) => (c.state === "ok" ? c.project.name : `error: ${c.message}`));
+
+describe("watchProject", () => {
+  it("current() returns what is on disk now", async () => {
+    await overwrite("First");
+    const { watcher, changes } = start();
+    const now = await watcher.current();
+    expect(now).toMatchObject({ path: folder, state: "ok" });
+    expect(now.state === "ok" && now.project.name).toBe("First");
+    expect(changes).toEqual([]); // returned, not sent
+  });
+
+  it("current() reports a missing atelier.json as a plain error", async () => {
+    const { watcher } = start();
+    const now = await watcher.current();
+    expect(now).toEqual({ path: folder, state: "error", message: "This folder isn't an Atelier project (no atelier.json)" });
+  });
+
+  it("sends the new project after a plain overwrite", async () => {
+    await overwrite("Before");
+    const { watcher, changes } = start();
+    await watcher.current();
+    await overwrite("After");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["After"]), WAIT);
+  });
+
+  it("sends the new project after a temp file is renamed over atelier.json, again and again", async () => {
+    await overwrite("v0");
+    const { watcher, changes } = start();
+    await watcher.current();
+    for (const name of ["v1", "v2", "v3"]) {
+      await replaceWithRename(name);
+      await vi.waitFor(() => expect(names(changes).at(-1)).toBe(name), WAIT);
+    }
+    expect(names(changes)).toEqual(["v1", "v2", "v3"]);
+  });
+
+  it("ends on the final state after several rapid writes", async () => {
+    await overwrite("start");
+    const { watcher, changes } = start();
+    await watcher.current();
+    for (let i = 1; i <= 12; i++) await (i % 2 ? overwrite(`rapid-${i}`) : replaceWithRename(`rapid-${i}`));
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("rapid-12"), WAIT);
+    // A few in-between states may be seen, never more than were written, and never twice in a row.
+    expect(changes.length).toBeLessThanOrEqual(12);
+    const list = names(changes);
+    list.forEach((n, i) => expect(n).not.toBe(list[i - 1]));
+  });
+
+  it("reports invalid JSON as a plain error, then the project once the file is fixed", async () => {
+    await overwrite("Good");
+    const { watcher, changes } = start();
+    await watcher.current();
+    await fs.writeFile(file(), "{ not json", "utf8");
+    await vi.waitFor(() => expect(changes.at(-1)?.state).toBe("error"), WAIT);
+    const err = changes.at(-1);
+    expect(err?.state === "error" && err.message.length).toBeGreaterThan(0);
+    expect(JSON.stringify(err)).not.toContain(root); // no raw folder path
+    await overwrite("Fixed");
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("Fixed"), WAIT);
+  });
+
+  it("reports a file that fails validation, and a deleted file, as errors", async () => {
+    await overwrite("Good");
+    const { watcher, changes } = start();
+    await watcher.current();
+    await fs.writeFile(file(), JSON.stringify({ schemaVersion: 1, name: 5 }), "utf8");
+    await vi.waitFor(() => expect(changes.at(-1)?.state).toBe("error"), WAIT);
+    await overwrite("Back");
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("Back"), WAIT);
+    await fs.rm(file());
+    await vi.waitFor(() => expect(changes.at(-1)).toMatchObject({ state: "error", message: expect.stringContaining("atelier.json") }), WAIT);
+  });
+
+  it("ignores other files in the folder", async () => {
+    await overwrite("Same");
+    const reads = vi.fn(readProject);
+    const { watcher, changes } = start(folder, { readProject: reads });
+    await watcher.current();
+    expect(reads).toHaveBeenCalledTimes(1);
+    await fs.writeFile(join(folder, "notes.txt"), "hello", "utf8");
+    await fs.writeFile(join(folder, "atelier.json.bak"), "x", "utf8");
+    await fs.mkdir(join(folder, "assets"));
+    await fs.writeFile(join(folder, "assets", "atelier.json"), "nested", "utf8");
+    // Prove the watcher is alive and had time to react to the files above: the real change is the next thing it reads.
+    await overwrite("Changed");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["Changed"]), WAIT);
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not re-send content that has not changed", async () => {
+    await overwrite("Same");
+    const { watcher, changes } = start();
+    await watcher.current();
+    await overwrite("Same"); // identical bytes
+    await replaceWithRename("Same");
+    await overwrite("Next");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["Next"]), WAIT);
+  });
+
+  it("sends an identical error only once", async () => {
+    await overwrite("Good");
+    let broken = false;
+    const failing = async (p: string): Promise<Project> => {
+      if (broken) throw new UserFacingError("It is broken");
+      return readProject(p);
+    };
+    const { watcher, changes } = start(folder, { readProject: failing });
+    await watcher.current();
+    broken = true;
+    await overwrite("A");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["error: It is broken"]), WAIT);
+    await overwrite("B");
+    await overwrite("C");
+    broken = false;
+    await overwrite("D");
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("D"), WAIT);
+    expect(names(changes).filter((n) => n.startsWith("error"))).toHaveLength(1);
+  });
+
+  it("retries a failed read once before reporting it", async () => {
+    await overwrite("Good");
+    let calls = 0;
+    const flaky = async (p: string): Promise<Project> => {
+      calls++;
+      if (calls === 2) throw new UserFacingError("half written"); // the first read after the change fails
+      return readProject(p);
+    };
+    const { watcher, changes } = start(folder, { readProject: flaky });
+    await watcher.current(); // call 1
+    await overwrite("Second");
+    await vi.waitFor(() => expect(names(changes)).toEqual(["Second"]), WAIT); // call 2 fails, call 3 succeeds
+    expect(calls).toBe(3);
+  });
+
+  it("passes UserFacingError messages through and hides everything else", async () => {
+    const reads: (() => Promise<Project>)[] = [
+      async () => {
+        throw new UserFacingError("Plain words");
+      },
+      async () => {
+        throw new Error("EPERM: operation not permitted, open 'C:\\secret\\atelier.json'");
+      },
+    ];
+    const { watcher } = start(folder, { readProject: async () => reads[0]!() });
+    expect(await watcher.current()).toEqual({ path: folder, state: "error", message: "Plain words" });
+    const other = start(folder, { readProject: async () => reads[1]!() });
+    expect(await other.watcher.current()).toEqual({ path: folder, state: "error", message: "Couldn't read atelier.json" });
+  });
+
+  it("never runs two reads at once, and reads once more if something changed during a read", async () => {
+    await overwrite("start");
+    let running = 0;
+    let maxRunning = 0;
+    let started = 0;
+    let release: (() => void) | undefined;
+    const slow = async (p: string): Promise<Project> => {
+      started++;
+      running++;
+      maxRunning = Math.max(maxRunning, running);
+      try {
+        if (started === 2) await new Promise<void>((resolve) => (release = resolve)); // hold the first change's read
+        return await readProject(p);
+      } finally {
+        running--;
+      }
+    };
+    const { watcher, changes } = start(folder, { readProject: slow });
+    await watcher.current(); // read 1
+    await overwrite("one");
+    await vi.waitFor(() => expect(started).toBe(2), WAIT); // read 2 is now blocked
+    await overwrite("two");
+    await overwrite("three");
+    await new Promise((r) => setTimeout(r, 120)); // let the debounce fire while read 2 is blocked
+    expect(started).toBe(2); // not started in parallel
+    release?.();
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("three"), WAIT);
+    expect(maxRunning).toBe(1);
+    expect(started).toBe(3); // exactly one more read, not one per write
+  });
+
+  it("sends nothing after close()", async () => {
+    await overwrite("start");
+    const closed = start();
+    await closed.watcher.current();
+    const reference = start(); // a second, open watcher proves the change really happened
+    await reference.watcher.current();
+    closed.watcher.close();
+    await overwrite("after close");
+    await vi.waitFor(() => expect(names(reference.changes)).toEqual(["after close"]), WAIT);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(closed.changes).toEqual([]);
+    closed.watcher.close(); // closing twice is fine
+  });
+
+  it("sends nothing from a read that is already running when close() is called", async () => {
+    await overwrite("start");
+    let release: (() => void) | undefined;
+    let inRead = false;
+    let calls = 0;
+    const blocked = async (p: string): Promise<Project> => {
+      if (++calls === 1) return readProject(p);
+      inRead = true;
+      await new Promise<void>((resolve) => (release = resolve));
+      return readProject(p);
+    };
+    const { watcher, changes } = start(folder, { readProject: blocked });
+    await watcher.current();
+    await overwrite("late");
+    await vi.waitFor(() => expect(inRead).toBe(true), WAIT);
+    watcher.close();
+    release?.();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(changes).toEqual([]);
+  });
+
+  it("does not retry or send after close() even when the read fails", async () => {
+    let calls = 0;
+    const failing = async (): Promise<Project> => {
+      calls++;
+      throw new UserFacingError("nope");
+    };
+    const { watcher, changes } = start(folder, { readProject: failing });
+    await overwrite("x");
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(0), WAIT);
+    watcher.close();
+    const seen = calls;
+    await new Promise((r) => setTimeout(r, 120));
+    expect(changes).toEqual([]);
+    expect(calls).toBeLessThanOrEqual(seen + 1);
+  });
+
+  it("reports one plain error and closes when the folder does not exist", async () => {
+    const missing = join(root, "nope");
+    const { changes, watcher } = start(missing);
+    await vi.waitFor(() => expect(changes).toHaveLength(1), WAIT);
+    expect(changes[0]).toEqual({ path: missing, state: "error", message: "Atelier can't watch this project folder for changes" });
+    expect(JSON.stringify(changes)).not.toContain("ENOENT");
+    await expect(watcher.current()).resolves.toMatchObject({ state: "error" }); // still safe to call
+    watcher.close();
+    expect(changes).toHaveLength(1);
+  });
+
+  it("reports an error, and never throws, when the folder is removed while watching", async () => {
+    const doomed = join(root, "doomed");
+    await fs.mkdir(doomed);
+    await overwrite("Alive", doomed);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown): void => void unhandled.push(e);
+    process.on("uncaughtException", onUnhandled);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { watcher, changes } = start(doomed);
+      await watcher.current();
+      await fs.rm(doomed, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      await vi.waitFor(() => expect(changes.length).toBeGreaterThan(0), WAIT);
+      expect(changes.every((c) => c.state === "error")).toBe(true);
+      expect(JSON.stringify(changes)).not.toContain(root);
+      watcher.close();
+      await new Promise((r) => setTimeout(r, 100));
+    } finally {
+      process.off("uncaughtException", onUnhandled);
+      process.off("unhandledRejection", onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
+  });
+
+  it("starts watching before the first read, so a change right after watchProject is not lost", async () => {
+    await overwrite("Before");
+    const { changes } = start(); // no current() yet
+    await overwrite("During");
+    await vi.waitFor(() => expect(names(changes).at(-1)).toBe("During"), WAIT);
+  });
+});
