@@ -3,8 +3,29 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthStatus, LinkedArtifact } from "../../../shared/ipc.ts";
-import { ipcError, installApi, makeOpened, makeProject, signedIn } from "../test-utils.ts";
+import { ipcError, installApi as installBaseApi, makeOpened, makeProject, signedIn } from "../test-utils.ts";
 import { App } from "./App.tsx";
+
+/**
+ * The shared mock, except that `watch(path)` resolves with the project that `open` or `create` last returned for
+ * that path (what main would read from the same file), not a blank project that would replace it.
+ */
+function installApi(overrides?: Parameters<typeof installBaseApi>[0]) {
+  const mock = installBaseApi(overrides);
+  mock.watch.mockImplementation(async (path) => {
+    const calls = [
+      ...mock.open.mock.results.map((r, i) => ({ order: mock.open.mock.invocationCallOrder[i] ?? 0, result: r })),
+      ...mock.create.mock.results.map((r, i) => ({ order: mock.create.mock.invocationCallOrder[i] ?? 0, result: r })),
+    ].sort((a, b) => b.order - a.order);
+    for (const { result } of calls) {
+      if (result.type !== "return") continue;
+      const opened = await result.value;
+      if (opened.path === path) return { path, state: "ok", project: opened.project };
+    }
+    return { path, state: "ok", project: makeProject() };
+  });
+  return mock;
+}
 
 afterEach(() => {
   // Unmount first: a late render must still find window.atelier. (The setup file's cleanup runs
@@ -236,7 +257,7 @@ describe("picker to home", () => {
     expect(screen.getByText("No agent activity yet")).toBeInTheDocument();
     const tile = screen.getByRole("button", { name: /New board/ });
     expect(tile).toHaveAttribute("aria-disabled", "true");
-    expect(tile).toHaveAccessibleDescription("Coming in the canvas milestone");
+    expect(tile).toHaveAccessibleDescription("Boards can't be created here yet");
 
     // Rail: only Home is current
     const rail = screen.getByRole("navigation", { name: "Primary" });
@@ -1269,5 +1290,244 @@ describe("project brain editing", () => {
     expect(mock.saveBrain).not.toHaveBeenCalled();
     await user().click(screen.getByRole("button", { name: "Edit project brain" }));
     expect(inBrain().getByLabelText("Brand")).toHaveValue("");
+  });
+});
+
+// ---- following atelier.json, and boards ----
+
+const HARBOR = "C:\\Designs\\harbor";
+const harborRecent = { name: "Harbor Studio", path: HARBOR, openedAt: "2026-12-02T09:00:00.000Z" };
+
+const screenFrame = (id: string, name: string) => ({
+  id,
+  type: "frame" as const,
+  name,
+  size: { w: 320 as const, h: 200 as const },
+  style: {},
+  children: [],
+});
+const boardOf = (id: string, name: string) => ({
+  id,
+  kind: "screens" as const,
+  name,
+  chatIds: [],
+  root: { ...screenFrame(`${id}-root`, "Root"), size: { w: "fill" as const, h: "hug" as const }, children: [screenFrame(`${id}-a`, "Welcome")] },
+});
+
+async function openHarbor(mock: ReturnType<typeof installApi>, project = makeProject({ name: "Harbor Studio", boards: [boardOf("b1", "Marketing site")] })) {
+  mock.open.mockResolvedValue(makeOpened(project, HARBOR));
+  await user().click(await screen.findByRole("button", { name: /Harbor Studio/ }));
+  await screen.findByRole("heading", { level: 1, name: project.name });
+  return project;
+}
+
+const changed = (project: ReturnType<typeof makeProject>, path = HARBOR) => ({ path, state: "ok" as const, project });
+
+describe("following atelier.json", () => {
+  it("watches the open project by its path, and stops when leaving it", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    expect(mock.watch).toHaveBeenCalledTimes(1);
+    expect(mock.watch).toHaveBeenCalledWith(HARBOR);
+    expect(mock.unwatch).not.toHaveBeenCalled();
+    await user().click(within(screen.getByRole("banner")).getByRole("button", { name: "Projects" }));
+    await screen.findByRole("heading", { level: 1, name: "Projects" });
+    expect(mock.unwatch).toHaveBeenCalledTimes(1);
+    expect(mock.unsubscribeChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies what is on disk now, and later changes for this project", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [boardOf("b1", "Marketing site"), boardOf("b2", "Checkout")] }))));
+    expect(screen.getByRole("button", { name: /Checkout/ })).toBeInTheDocument();
+    expect(screen.getByText(/· 2 boards$/)).toBeInTheDocument();
+  });
+
+  it("ignores a change for another project", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    act(() => mock.emitChanged(changed(makeProject({ name: "Someone else's" }), "D:\\Other")));
+    act(() => mock.emitChanged({ path: "D:\\Other", state: "error", message: "Not yours" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Harbor Studio" })).toBeInTheDocument();
+    expect(screen.queryByText("Not yours")).not.toBeInTheDocument();
+  });
+
+  it("ignores a watch result for a project that is no longer open", async () => {
+    const mock = installApi({
+      recent: [
+        { name: "Alpha", path: "C:\\Designs\\alpha", openedAt: "2026-12-02T09:00:00.000Z" },
+        { name: "Beta", path: "C:\\Designs\\beta", openedAt: "2026-12-01T09:00:00.000Z" },
+      ],
+    });
+    mock.open.mockImplementation(async (path) => makeOpened(makeProject({ name: path.endsWith("alpha") ? "Alpha" : "Beta" }), path));
+    let finishAlpha: (change: Awaited<ReturnType<typeof mock.watch>>) => void = () => undefined;
+    mock.watch.mockImplementation((path) =>
+      path.endsWith("alpha")
+        ? new Promise((resolve) => {
+            finishAlpha = resolve;
+          })
+        : Promise.resolve(changed(makeProject({ name: "Beta" }), path)),
+    );
+    render(<App />);
+    const u = user();
+    await u.click(await screen.findByRole("button", { name: /Alpha/ }));
+    await screen.findByRole("heading", { level: 1, name: "Alpha" });
+    await u.click(within(screen.getByRole("banner")).getByRole("button", { name: "Projects" }));
+    await u.click(await screen.findByRole("button", { name: /Beta/ }));
+    await screen.findByRole("heading", { level: 1, name: "Beta" });
+    await act(async () => finishAlpha({ path: "C:\\Designs\\alpha", state: "ok", project: makeProject({ name: "Alpha, late" }) }));
+    expect(screen.getByRole("heading", { level: 1, name: "Beta" })).toBeInTheDocument();
+    expect(screen.queryByText("Alpha, late")).not.toBeInTheDocument();
+  });
+
+  it("lets a change that arrives before watch() resolves win over what watch() read", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    let finish: (change: Awaited<ReturnType<typeof mock.watch>>) => void = () => undefined;
+    mock.watch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<App />);
+    await openHarbor(mock);
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [boardOf("b9", "Newest")] }))));
+    await act(async () => finish(changed(makeProject({ name: "Harbor Studio", boards: [boardOf("b0", "Older")] }))));
+    expect(screen.getByRole("button", { name: /Newest/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Older/ })).not.toBeInTheDocument();
+  });
+
+  it("under StrictMode keeps exactly one live subscription, applies each change once, and releases everything", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    const { unmount } = render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await openHarbor(mock);
+    const live = () => mock.onChanged.mock.calls.length - mock.unsubscribeChanged.mock.calls.length;
+    expect(live()).toBe(1);
+    expect(mock.watch.mock.calls.every(([path]) => path === HARBOR)).toBe(true);
+    act(() => mock.emitChanged({ path: HARBOR, state: "error", message: "Broken" }));
+    expect(screen.getAllByText("Broken")).toHaveLength(1);
+    unmount();
+    expect(live()).toBe(0);
+    expect(mock.unwatch).toHaveBeenCalled();
+  });
+
+  it("keeps the same watch when a board is opened and closed", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    const u = user();
+    await u.click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    await u.click(within(screen.getByRole("banner")).getByRole("button", { name: "Harbor Studio" }));
+    await screen.findByRole("heading", { level: 1, name: "Harbor Studio" });
+    expect(mock.watch).toHaveBeenCalledTimes(1);
+    expect(mock.unwatch).not.toHaveBeenCalled();
+    expect(mock.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a safe message when watch() fails, and keeps the project", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    mock.watch.mockRejectedValue(ipcError("projects:watch", "UserFacingError", "Atelier can't watch that folder."));
+    render(<App />);
+    await openHarbor(mock);
+    const banner = await screen.findByRole("group", { name: "Problem with atelier.json" });
+    expect(banner).toHaveTextContent("Atelier can't watch that folder.");
+    expect(banner).toHaveTextContent("Showing the last version that worked.");
+    expect(screen.getByRole("heading", { level: 1, name: "Harbor Studio" })).toBeInTheDocument();
+  });
+
+  it("an unknown watch failure shows the generic message, never raw text", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    mock.watch.mockRejectedValue(new Error("EACCES C:\\secret\\path"));
+    render(<App />);
+    await openHarbor(mock);
+    const banner = await screen.findByRole("group", { name: "Problem with atelier.json" });
+    expect(banner).toHaveTextContent("Something went wrong. Try again.");
+    expect(banner).not.toHaveTextContent("EACCES");
+  });
+});
+
+describe("the problem banner", () => {
+  it("shows on Project home with the message and the last good project, and goes away when the file is fine again", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    expect(screen.queryByRole("group", { name: "Problem with atelier.json" })).not.toBeInTheDocument();
+    act(() => mock.emitChanged({ path: HARBOR, state: "error", message: "atelier.json is not valid JSON: Unexpected end" }));
+    const banner = screen.getByRole("group", { name: "Problem with atelier.json" });
+    expect(banner).toHaveTextContent("atelier.json is not valid JSON: Unexpected end");
+    expect(banner).toHaveTextContent("Showing the last version that worked.");
+    expect(screen.getByRole("button", { name: /Marketing site/ })).toBeInTheDocument(); // still the last good project
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [boardOf("b1", "Marketing site")] }))));
+    expect(screen.queryByRole("group", { name: "Problem with atelier.json" })).not.toBeInTheDocument();
+  });
+
+  it("shows on the canvas too, and the board stays on screen", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    await user().click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    act(() => mock.emitChanged({ path: HARBOR, state: "error", message: "boards.0.root: Required" }));
+    expect(screen.getByRole("group", { name: "Problem with atelier.json" })).toHaveTextContent("boards.0.root: Required");
+    expect(screen.getByTestId("rf__node-0:b1-a")).toBeInTheDocument();
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [boardOf("b1", "Marketing site")] }))));
+    expect(screen.queryByRole("group", { name: "Problem with atelier.json" })).not.toBeInTheDocument();
+  });
+});
+
+describe("boards", () => {
+  it("each board tile is a button named for the board, and the new-board note says it can't be done here", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    const tile = screen.getByRole("button", { name: /Marketing site/ });
+    expect(tile).toHaveAccessibleName(expect.stringContaining("Marketing site"));
+    expect(screen.getByRole("button", { name: /New board/ })).toHaveAccessibleDescription("Boards can't be created here yet");
+  });
+
+  it("opens a board from Project home, focuses its heading, and the breadcrumb goes back", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    const u = user();
+    await u.click(screen.getByRole("button", { name: /Marketing site/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Marketing site" })).toHaveFocus();
+    expect(screen.getByTestId("rf__node-0:b1-a")).toBeInTheDocument();
+    await u.click(within(screen.getByRole("banner")).getByRole("button", { name: "Harbor Studio" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Harbor Studio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Marketing site/ })).toBeInTheDocument();
+  });
+
+  it("a board tile opens from the keyboard", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    screen.getByRole("button", { name: /Marketing site/ }).focus();
+    await user().keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 1, name: "Marketing site" })).toBeInTheDocument();
+  });
+
+  it("follows a change to the open board, and says so when the board was removed", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await openHarbor(mock);
+    const u = user();
+    await u.click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [{ ...boardOf("b1", "Marketing site v2") }] }))));
+    expect(await screen.findByRole("heading", { level: 1, name: "Marketing site v2" })).toBeInTheDocument();
+    act(() => mock.emitChanged(changed(makeProject({ name: "Harbor Studio", boards: [] }))));
+    expect(await screen.findByRole("heading", { level: 1, name: "This board is no longer in the project" })).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Back to Harbor Studio" }));
+    expect(await screen.findByText("No boards yet")).toBeInTheDocument();
   });
 });

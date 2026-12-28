@@ -8,6 +8,7 @@ import { BrainDialog } from "../components/BrainDialog.tsx";
 import { EmptyBoardsArt } from "../components/EmptyBoardsArt.tsx";
 import { PlusIcon } from "../components/icons.tsx";
 import { FocusHeading } from "../components/FocusHeading.tsx";
+import { IssueBanner } from "../canvas/IssueBanner.tsx";
 import { btnSecondary, card } from "../components/ui.ts";
 import { boardsLabel, countTokens, formatDate } from "../lib/project.ts";
 
@@ -59,7 +60,7 @@ function NewBoardButton() {
         New board
       </button>
       <span id="new-board-note" className="text-[13px] text-ink-muted">
-        Coming in the canvas milestone
+        Boards can't be created here yet
       </span>
     </div>
   );
@@ -82,13 +83,18 @@ export function ProjectHome({
   project,
   path,
   account,
+  issue,
   onSwitch,
+  onOpenBoard,
   onProjectUpdated,
 }: {
   project: Project;
   path: string;
   account: Account;
+  /** Why atelier.json can't be shown right now; the project on screen is then the last version that worked. */
+  issue: string | null;
   onSwitch: () => void;
+  onOpenBoard: (boardId: string) => void;
   /** A save to this project's atelier.json finished; the saved project replaces the one on screen. */
   onProjectUpdated: (project: Project) => void;
 }) {
@@ -133,6 +139,7 @@ export function ProjectHome({
       }
     >
       <div className="mx-auto flex max-w-[1180px] flex-col gap-10">
+        {issue !== null ? <IssueBanner message={issue} /> : null}
         <div>
           <FocusHeading className="min-w-0 break-words text-[28px] leading-9 font-semibold">
             {project.name}
@@ -220,12 +227,18 @@ export function ProjectHome({
                 </div>
               ) : (
                 <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
-                  {project.boards.map((board) => (
-                    <li key={board.id} className={`${card} flex h-[148px] flex-col justify-end gap-1 p-4`}>
-                      <span className="truncate text-[15px] font-semibold" title={board.name}>
-                        {board.name}
-                      </span>
-                      <span className="text-[13px] text-ink-muted capitalize">{board.kind}</span>
+                  {project.boards.map((board, index) => (
+                    <li key={`${index}:${board.id}`} className="flex">
+                      <button
+                        type="button"
+                        onClick={() => onOpenBoard(board.id)}
+                        className={`${card} flex h-[148px] w-full min-w-0 cursor-pointer flex-col items-start justify-end gap-1 p-4 text-left hover:border-line-strong hover:bg-ground`}
+                      >
+                        <span className="block w-full truncate text-[15px] font-semibold" title={board.name}>
+                          {board.name === "" ? "Untitled board" : board.name}
+                        </span>
+                        <span className="text-[13px] text-ink-muted capitalize">{board.kind}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>

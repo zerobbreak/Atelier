@@ -1,5 +1,5 @@
 import type { Project } from "@atelier/schema";
-import type { AuthStatus } from "../../../shared/ipc.ts";
+import type { AuthStatus, ProjectChange } from "../../../shared/ipc.ts";
 
 export type Account = { email: string | null; plan: string | null };
 export type SignInIssue = Exclude<AuthStatus, { state: "signed-in" }>;
@@ -9,7 +9,13 @@ export type View =
   // `from` records what produced the status, so "Try again" can repeat the right thing.
   | { screen: "sign-in"; status: SignInIssue; waiting: boolean; from: "check" | "login" }
   | { screen: "picker"; account: Account }
-  | { screen: "home"; account: Account; project: Project; path: string };
+  // `issue`: why the file on disk can't be shown right now. The project above is then the last version that worked.
+  | { screen: "home"; account: Account; project: Project; path: string; issue: string | null }
+  | { screen: "canvas"; account: Account; project: Project; path: string; boardId: string; issue: string | null };
+
+/** The two screens that show an open project and follow its atelier.json. */
+export type OpenProjectView = Extract<View, { screen: "home" | "canvas" }>;
+export const isOpenProject = (view: View): view is OpenProjectView => view.screen === "home" || view.screen === "canvas";
 
 /**
  * `issued`: the id of the newest status()/login() call started.
@@ -24,7 +30,12 @@ export type AppAction =
   | { type: "project-opened"; project: Project; path: string }
   /** A save finished. Applied only if that project is still the one on screen. */
   | { type: "project-updated"; project: Project; path: string }
-  | { type: "switch-project" };
+  | { type: "switch-project" }
+  /** From Project home: show one of the project's boards. Ignored if the board isn't in the project. */
+  | { type: "open-board"; boardId: string }
+  | { type: "close-board" }
+  /** What is on disk now (from `watch` or a change event). Applied only if it is for the project on screen. */
+  | { type: "project-changed"; change: ProjectChange };
 
 export const initialState: AppState = { view: { screen: "checking" }, issued: 0, floor: 0 };
 
@@ -37,20 +48,35 @@ function applyStatus(view: View, status: AuthStatus, source: "check" | "login"):
 
   if (status.state === "signed-in") {
     const account = { email: status.email, plan: status.plan };
-    return view.screen === "home" ? { ...view, account } : { screen: "picker", account };
+    return isOpenProject(view) ? { ...view, account } : { screen: "picker", account };
   }
   return { screen: "sign-in", status, waiting: false, from: source };
 }
 
 function projectView(view: View, action: AppAction): View {
-  if (action.type === "project-opened" && (view.screen === "picker" || view.screen === "home")) {
-    return { screen: "home", account: view.account, project: action.project, path: action.path };
+  if (action.type === "project-opened" && (view.screen === "picker" || isOpenProject(view))) {
+    return { screen: "home", account: view.account, project: action.project, path: action.path, issue: null };
   }
-  if (action.type === "project-updated" && view.screen === "home" && view.path === action.path) {
+  if (action.type === "project-updated" && isOpenProject(view) && view.path === action.path) {
     return { ...view, project: action.project };
   }
-  if (action.type === "switch-project" && view.screen === "home") {
+  if (action.type === "switch-project" && isOpenProject(view)) {
     return { screen: "picker", account: view.account };
+  }
+  if (action.type === "open-board" && view.screen === "home") {
+    if (!view.project.boards.some((board) => board.id === action.boardId)) return view;
+    return { ...view, screen: "canvas", boardId: action.boardId };
+  }
+  if (action.type === "close-board" && view.screen === "canvas") {
+    const { boardId: _boardId, ...rest } = view;
+    return { ...rest, screen: "home" };
+  }
+  if (action.type === "project-changed" && isOpenProject(view) && view.path === action.change.path) {
+    const { change } = action;
+    // A good file replaces the project. A bad one keeps the last good project and says why.
+    return change.state === "ok"
+      ? { ...view, project: change.project, issue: null }
+      : { ...view, issue: change.message };
   }
   return view;
 }
@@ -78,7 +104,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
     case "project-opened":
     case "project-updated":
-    case "switch-project": {
+    case "switch-project":
+    case "open-board":
+    case "close-board":
+    case "project-changed": {
       const next = projectView(state.view, action);
       return next === state.view ? state : { ...state, view: next };
     }

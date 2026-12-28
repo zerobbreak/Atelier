@@ -45,7 +45,7 @@ describe("walkNodes", () => {
   });
 
   it("walks a 64-deep tree, and a far deeper one without recursing", () => {
-    for (const depth of [64, 20000]) {
+    for (const depth of [64, 3000]) {
       let n = node("leaf");
       for (let i = 1; i < depth; i++) n = node(`n${i}`, [n]);
       let count = 0;

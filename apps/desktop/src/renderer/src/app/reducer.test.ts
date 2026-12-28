@@ -123,7 +123,7 @@ describe("reducer", () => {
     const project = makeProject();
     const picker = at({ screen: "picker", account });
     const home = reducer(picker, { type: "project-opened", project, path: "D:\\Real\\harbor" });
-    expect(home.view).toEqual({ screen: "home", account, project, path: "D:\\Real\\harbor" });
+    expect(home.view).toEqual({ screen: "home", account, project, path: "D:\\Real\\harbor", issue: null });
     expect(reducer(home, { type: "switch-project" }).view).toEqual({ screen: "picker", account });
   });
 
@@ -135,11 +135,102 @@ describe("reducer", () => {
 
   it("a status refresh on home updates the account only", () => {
     const project = makeProject();
-    const home = at({ screen: "home", account, project, path: "C:\\p" });
+    const home = at({ screen: "home", account, project, path: "C:\\p", issue: null });
     const next = reducer(
       home,
       result(1, { state: "signed-in", email: "other@example.com", plan: "max", expiresAt: null }, "check"),
     );
-    expect(next.view).toEqual({ screen: "home", account: { email: "other@example.com", plan: "max" }, project, path: "C:\\p" });
+    expect(next.view).toEqual({
+      screen: "home",
+      account: { email: "other@example.com", plan: "max" },
+      project,
+      path: "C:\\p",
+      issue: null,
+    });
+  });
+
+  describe("boards and the file on disk", () => {
+    const board = {
+      id: "b1",
+      kind: "screens" as const,
+      name: "Screens",
+      root: { id: "r", type: "frame" as const, name: "Root", size: { w: "fill" as const, h: "hug" as const }, style: {}, children: [] },
+      chatIds: [],
+    };
+    const project = makeProject({ boards: [board] });
+    const home = (issue: string | null = null): View => ({ screen: "home", account, project, path: "C:\p", issue });
+    const canvas = (issue: string | null = null): View => ({
+      screen: "canvas",
+      account,
+      project,
+      path: "C:\p",
+      boardId: "b1",
+      issue,
+    });
+
+    it("opens a board from home and goes back, keeping the issue", () => {
+      const opened = reducer(at(home("bad json")), { type: "open-board", boardId: "b1" });
+      expect(opened.view).toEqual(canvas("bad json"));
+      expect(reducer(opened, { type: "close-board" }).view).toEqual(home("bad json"));
+    });
+
+    it("ignores open-board for a board that is not in the project, and on other screens", () => {
+      const state = at(home());
+      expect(reducer(state, { type: "open-board", boardId: "nope" })).toBe(state);
+      const picker = at({ screen: "picker", account });
+      expect(reducer(picker, { type: "open-board", boardId: "b1" })).toBe(picker);
+      expect(reducer(state, { type: "close-board" })).toBe(state);
+    });
+
+    it("a status re-check on the canvas updates the account only", () => {
+      const next = reducer(
+        at(canvas("x")),
+        result(1, { state: "signed-in", email: "other@example.com", plan: "max", expiresAt: null }, "check"),
+      );
+      expect(next.view).toEqual({ ...canvas("x"), account: { email: "other@example.com", plan: "max" } });
+    });
+
+    it("a sign-out seen from the canvas leaves for sign-in", () => {
+      expect(reducer(at(canvas()), result(1, signedOutStatus, "check")).view.screen).toBe("sign-in");
+    });
+
+    it("project-updated, switch-project and project-opened behave on the canvas", () => {
+      const renamed = makeProject({ name: "Renamed", boards: [board] });
+      expect(reducer(at(canvas()), { type: "project-updated", project: renamed, path: "C:\p" }).view).toEqual({
+        ...canvas(),
+        project: renamed,
+      });
+      const other = at(canvas());
+      expect(reducer(other, { type: "project-updated", project: renamed, path: "D:\other" })).toBe(other);
+      expect(reducer(at(canvas()), { type: "switch-project" }).view).toEqual({ screen: "picker", account });
+      expect(reducer(at(canvas()), { type: "project-opened", project: renamed, path: "D:\q" }).view).toEqual({
+        screen: "home",
+        account,
+        project: renamed,
+        path: "D:\q",
+        issue: null,
+      });
+    });
+
+    it("a good file replaces the project and clears the issue, on home and on the canvas", () => {
+      const next = makeProject({ name: "Changed", boards: [board] });
+      const change = { type: "project-changed", change: { path: "C:\p", state: "ok", project: next } } as const;
+      expect(reducer(at(home("old problem")), change).view).toEqual({ ...home(), project: next });
+      expect(reducer(at(canvas("old problem")), change).view).toEqual({ ...canvas(), project: next });
+    });
+
+    it("a bad file keeps the last good project and records the message", () => {
+      const change = { type: "project-changed", change: { path: "C:\p", state: "error", message: "Not valid" } } as const;
+      expect(reducer(at(home()), change).view).toEqual(home("Not valid"));
+      expect(reducer(at(canvas()), change).view).toEqual(canvas("Not valid"));
+    });
+
+    it("ignores a change for another project, or when no project is open", () => {
+      const state = at(canvas());
+      const other = { type: "project-changed", change: { path: "D:\other", state: "ok", project: makeProject() } } as const;
+      expect(reducer(state, other)).toBe(state);
+      const picker = at({ screen: "picker", account });
+      expect(reducer(picker, { type: "project-changed", change: { path: "C:\p", state: "error", message: "x" } })).toBe(picker);
+    });
   });
 });

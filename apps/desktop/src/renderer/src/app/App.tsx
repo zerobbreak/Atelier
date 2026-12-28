@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { AuthStatus } from "../../../shared/ipc.ts";
+import { CanvasScreen } from "../canvas/CanvasScreen.tsx";
 import { ProjectHome } from "../screens/ProjectHome.tsx";
 import { ProjectPicker } from "../screens/ProjectPicker.tsx";
 import { SignIn } from "../screens/SignIn.tsx";
 import { userMessage } from "../lib/userMessage.ts";
 import { initialState, reducer } from "./reducer.ts";
+import type { AppAction } from "./reducer.ts";
 
 const failed = (err: unknown): AuthStatus => ({ state: "error", message: userMessage(err) });
 
@@ -27,6 +29,37 @@ export function App() {
       (err: unknown) => dispatch({ type: "status", id, status: failed(err), source: "check" }),
     );
   }, []);
+
+  // While a project is open (home or canvas), follow its atelier.json. Keyed on the path alone, so going
+  // from home to a board keeps the same watch. A page reload ends the watch in main, so this runs again then.
+  const watchedPath = view.screen === "home" || view.screen === "canvas" ? view.path : null;
+  useEffect(() => {
+    if (watchedPath === null) return;
+    const path = watchedPath;
+    let active = true;
+    let sawEvent = false;
+    const apply = (change: Extract<AppAction, { type: "project-changed" }>["change"]) =>
+      dispatch({ type: "project-changed", change });
+    const unsubscribe = window.atelier.projects.onChanged((change) => {
+      if (!active) return;
+      sawEvent = true;
+      apply(change);
+    });
+    window.atelier.projects.watch(path).then(
+      // An event that came first is newer than what watch() read, so it wins. The reducer drops results for another path.
+      (change) => {
+        if (active && !sawEvent) apply(change);
+      },
+      (err: unknown) => {
+        if (active) apply({ path, state: "error", message: userMessage(err) });
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+      void window.atelier.projects.unwatch().catch(() => undefined);
+    };
+  }, [watchedPath]);
 
   const login = useCallback(async () => {
     if (loginInFlight.current) return;
@@ -112,8 +145,23 @@ export function App() {
           project={view.project}
           path={view.path}
           account={view.account}
+          issue={view.issue}
           onSwitch={() => dispatch({ type: "switch-project" })}
+          onOpenBoard={(boardId) => dispatch({ type: "open-board", boardId })}
           onProjectUpdated={(project) => dispatch({ type: "project-updated", project, path: view.path })}
+        />
+      );
+      break;
+    case "canvas":
+      body = (
+        <CanvasScreen
+          key={view.boardId}
+          project={view.project}
+          account={view.account}
+          boardId={view.boardId}
+          issue={view.issue}
+          onSwitch={() => dispatch({ type: "switch-project" })}
+          onBack={() => dispatch({ type: "close-board" })}
         />
       );
       break;

@@ -7,7 +7,7 @@ Development-only sample data. Nothing in `apps/` or `packages/` imports it, and 
 A small project for trying the canvas: **Kestrel Bay Ferries**, an invented ferry timetable and ticket app for a harbour town. Everything in it (the town, the routes, the vessels, the fares) is made up.
 
 - **Brain:** brand, audience, five rules, 13 colours (light and dark), 8 space steps, 3 radii, 6 type styles, 2 component mappings. The mapped code paths are illustrative; they don't exist in this repo.
-- **Board "Main screens":** ten artboards. Seven phone screens (390 wide) and three desktop screens (1280 wide): home, timetable, sailing detail, ticket form, confirmation, empty state, payment error, and three web pages. Eight are placed in `layout` in two rows with 80px gaps. Two are left out on purpose so you can see automatic placement: `pay-error` (phone) and `web-plan` (desktop).
+- **Board "Main screens":** ten artboards. Seven phone screens (390 wide) and three desktop screens (1280 wide): home, timetable, sailing detail, ticket form, confirmation, empty state, payment error, and three web pages. Eight are placed in `layout` in two rows, 80px apart sideways and 160px between rows. Two are left out on purpose so you can see automatic placement: `pay-error` (phone) and `web-plan` (desktop).
 - **Board "Components":** buttons, form fields, cards and badges, and a library artboard with two `component` nodes and an empty `slot`.
 
 It uses every node feature once or more: row, column and grid layouts; hug, fill and fixed sizes; one- and two-word `align`; `wrap`; `font` tokens; tokens inside longer values (`1px solid color.line`); `states` on buttons and fields; `responsive` overrides on the web home page; and `a11y`.
