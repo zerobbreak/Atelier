@@ -1,0 +1,22 @@
+{
+  "name": "@atelier/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Atelier's Neon Function: the only code that holds DATABASE_URL. Deployed by `neon deploy` from the root neon.ts.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate": "tsx scripts/migrate.ts"
+  },
+  "dependencies": {
+    "@neon/functions": "^0.11.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  }
+}

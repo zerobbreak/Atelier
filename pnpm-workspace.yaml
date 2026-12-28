@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# electron has an install script, but index.js downloads the binary lazily on first use.
+allowBuilds:
+  electron: false
+  esbuild: false

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ground: #f6f4ee;
+  --color-surface: #ffffff;
+  --color-line: #e4e0d5;
+  --color-line-strong: #b9b3a4;
+  /* Border for inputs and secondary buttons inside the dialog (3.71:1 on white). */
+  --color-line-control: #8a8478;
+  --color-ink: #1d1c19;
+  --color-ink-muted: #5f5b52;
+  --color-accent: #b84a22;
+  --color-accent-soft: #fbeae3;
+  --color-accent-soft-border: #e8c3b4;
+  --color-warn-bg: #fbf1dc;
+  --color-warn-border: #e7cf9e;
+  --color-warn-icon: #b7791f;
+  --color-ok-bg: #e9f3ec;
+  --color-ok-text: #276a42;
+
+  --font-sans: Inter, system-ui, sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+:focus-visible {
+  outline: 2px solid #b84a22;
+  outline-offset: 2px;
+}
+
+/* Headings get focus programmatically on screen changes (for screen readers), not from Tab.
+   Unlayered CSS beats Tailwind's `outline-none`, so suppress the ring here. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
