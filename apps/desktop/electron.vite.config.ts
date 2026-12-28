@@ -25,8 +25,8 @@ function publicConfig(mode: string) {
 
 export default defineConfig(({ mode }) => ({
   main: {
-    // @atelier/schema ships TypeScript source, so it must be bundled, not externalized.
-    build: { externalizeDeps: { exclude: ["@atelier/schema"] } },
+    // The @atelier packages ship TypeScript source, so they must be bundled, not externalized.
+    build: { externalizeDeps: { exclude: ["@atelier/schema", "@atelier/project-store"] } },
     define: { __ATELIER_PUBLIC_CONFIG__: JSON.stringify(publicConfig(mode)) },
   },
   preload: {

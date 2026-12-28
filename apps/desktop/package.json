@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@atelier/project-store": "workspace:*",
     "@atelier/schema": "workspace:*",
     "@xyflow/react": "^13.1.0",
     "electron": "^45.8.0",

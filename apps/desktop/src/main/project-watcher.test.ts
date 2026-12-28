@@ -42,7 +42,15 @@ async function overwrite(name: string, dir = folder): Promise<void> {
 async function replaceWithRename(name: string, dir = folder): Promise<void> {
   const tmp = join(dir, `atelier.json.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
   await fs.writeFile(tmp, textOf(name), "utf8");
-  await fs.rename(tmp, file(dir));
+  // Windows refuses a rename for a moment while the watcher is reading the file, so retry as the real save does.
+  for (let tries = 0; ; tries++) {
+    try {
+      return await fs.rename(tmp, file(dir));
+    } catch (e) {
+      if (tries >= 100 || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  }
 }
 
 function start(
