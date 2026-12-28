@@ -1,0 +1,6075 @@
+{
+ "schemaVersion": 1,
+ "id": "3f0c2b1e-6a57-4c1d-9b1a-52d7c40e8a11",
+ "name": "Larkspur Goods",
+ "brain": {
+  "brand": "Larkspur Goods is a small shop for notebooks and pens. Warm, exact and short on words.",
+  "audience": "People who write by hand and buy on their phone, often late in the evening.",
+  "rules": [
+   "One main button on each screen, at the bottom.",
+   "Say what happened to the money first when a payment goes wrong.",
+   "Buttons say what they do. Tap targets are at least 44 high.",
+   "Use tokens, not raw values."
+  ],
+  "tokens": {
+   "color": {
+    "ground": {
+     "light": "#F6F4EE",
+     "dark": "#1A1917"
+    },
+    "surface": {
+     "light": "#FFFFFF",
+     "dark": "#24221F"
+    },
+    "ink": {
+     "light": "#1D1C19",
+     "dark": "#F3F0E8"
+    },
+    "ink-muted": {
+     "light": "#605D55",
+     "dark": "#B4AFA3"
+    },
+    "line": {
+     "light": "#E4E0D5",
+     "dark": "#3B3833"
+    },
+    "dash": {
+     "light": "#B8B2A3",
+     "dark": "#6A655B"
+    },
+    "accent": {
+     "light": "#B84A22",
+     "dark": "#E58A63"
+    },
+    "accent-strong": {
+     "light": "#9E3D1A",
+     "dark": "#F0A380"
+    },
+    "on-accent": {
+     "light": "#FFFFFF",
+     "dark": "#24120A"
+    },
+    "ok": {
+     "light": "#1F6B45",
+     "dark": "#7CCBA0"
+    },
+    "ok-soft": {
+     "light": "#E8F1EA",
+     "dark": "#1E3528"
+    },
+    "warn": {
+     "light": "#8A5A12",
+     "dark": "#E5BB73"
+    },
+    "warn-soft": {
+     "light": "#FCF0DC",
+     "dark": "#3A2D16"
+    },
+    "danger": {
+     "light": "#B3362B",
+     "dark": "#F2998F"
+    },
+    "danger-soft": {
+     "light": "#FBE7E4",
+     "dark": "#3F211D"
+    }
+   },
+   "space": {
+    "0": 0,
+    "1": 4,
+    "2": 8,
+    "3": 12,
+    "4": 16,
+    "5": 24,
+    "screen": 24
+   },
+   "radius": {
+    "control": 8,
+    "card": 16
+   },
+   "type": {
+    "title": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 18,
+     "weight": 600,
+     "lineHeight": 28
+    },
+    "strong": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 14,
+     "weight": 600,
+     "lineHeight": 20
+    },
+    "body": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 14,
+     "weight": 400,
+     "lineHeight": 20
+    },
+    "small": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 13,
+     "weight": 400,
+     "lineHeight": 18
+    },
+    "button": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 14,
+     "weight": 600,
+     "lineHeight": 20
+    },
+    "note": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 12,
+     "weight": 400,
+     "lineHeight": 16
+    },
+    "noteSource": {
+     "family": "Inter, system-ui, sans-serif",
+     "size": 12,
+     "weight": 600,
+     "lineHeight": 16
+    }
+   }
+  },
+  "componentMap": [
+   {
+    "designComponent": "Button / Primary",
+    "codePath": "src/ui/button.tsx",
+    "exportName": "Button",
+    "propMap": {
+     "variant": "size"
+    }
+   },
+   {
+    "designComponent": "Stamp",
+    "codePath": "src/ui/stamp.tsx",
+    "exportName": "Stamp",
+    "propMap": {}
+   }
+  ]
+ },
+ "boards": [
+  {
+   "id": "screens",
+   "kind": "screens",
+   "name": "Screens",
+   "chatIds": [],
+   "root": {
+    "id": "screens-root",
+    "type": "frame",
+    "name": "Screens",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "basket",
+      "type": "frame",
+      "name": "Basket",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "Your basket",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-item-list",
+        "type": "frame",
+        "name": "Item list",
+        "layout": {
+         "mode": "column",
+         "gap": "space.3",
+         "padding": "space.0",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-item-dot-grid-notebook",
+          "type": "frame",
+          "name": "Item · Dot grid notebook",
+          "layout": {
+           "mode": "row",
+           "gap": "space.3",
+           "padding": "space.0",
+           "align": "start center",
+           "wrap": false
+          },
+          "size": {
+           "w": "fill",
+           "h": 48
+          },
+          "style": {},
+          "children": [
+           {
+            "id": "s-thumbnail",
+            "type": "frame",
+            "name": "Thumbnail",
+            "size": {
+             "w": 48,
+             "h": 48
+            },
+            "style": {
+             "backgroundColor": "color.ground",
+             "borderRadius": "radius.control"
+            },
+            "children": []
+           },
+           {
+            "id": "s-dot-grid-notebook",
+            "type": "text",
+            "name": "Dot grid notebook",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink"
+            },
+            "text": "Dot grid notebook",
+            "children": []
+           },
+           {
+            "id": "s-14-00",
+            "type": "text",
+            "name": "£14.00",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink"
+            },
+            "text": "£14.00",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "s-item-brass-rollerball",
+          "type": "frame",
+          "name": "Item · Brass rollerball",
+          "layout": {
+           "mode": "row",
+           "gap": "space.3",
+           "padding": "space.0",
+           "align": "start center",
+           "wrap": false
+          },
+          "size": {
+           "w": "fill",
+           "h": 48
+          },
+          "style": {},
+          "children": [
+           {
+            "id": "s-thumbnail-2",
+            "type": "frame",
+            "name": "Thumbnail",
+            "size": {
+             "w": 48,
+             "h": 48
+            },
+            "style": {
+             "backgroundColor": "color.ground",
+             "borderRadius": "radius.control"
+            },
+            "children": []
+           },
+           {
+            "id": "s-brass-rollerball",
+            "type": "text",
+            "name": "Brass rollerball",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink"
+            },
+            "text": "Brass rollerball",
+            "children": []
+           },
+           {
+            "id": "s-31-50",
+            "type": "text",
+            "name": "£31.50",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink"
+            },
+            "text": "£31.50",
+            "children": []
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "s-total-row",
+        "type": "frame",
+        "name": "Total row",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "between center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "borderTop": "1px solid color.line",
+         "padding": "space.3 space.0 space.0"
+        },
+        "children": [
+         {
+          "id": "s-total",
+          "type": "text",
+          "name": "Total",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Total",
+          "children": []
+         },
+         {
+          "id": "s-45-50",
+          "type": "text",
+          "name": "£45.50",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "£45.50",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-delivery-note",
+        "type": "text",
+        "name": "Delivery note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Posted the same day before noon",
+        "children": []
+       },
+       {
+        "id": "s-spacer",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-continue",
+        "type": "component",
+        "name": "Continue",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Continue",
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "basket-empty",
+      "type": "frame",
+      "name": "Empty basket",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-2",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-2",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "Nothing here yet",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-picture",
+        "type": "frame",
+        "name": "Picture",
+        "size": {
+         "w": "fill",
+         "h": 142
+        },
+        "style": {
+         "backgroundColor": "color.ground",
+         "borderRadius": "radius.control"
+        },
+        "children": []
+       },
+       {
+        "id": "s-hint",
+        "type": "text",
+        "name": "Hint",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Notebooks you add will wait here.",
+        "children": []
+       },
+       {
+        "id": "s-spacer-2",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-browse",
+        "type": "component",
+        "name": "Browse",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Browse notebooks",
+        "a11y": {
+         "role": "button",
+         "label": "Browse notebooks"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "address",
+      "type": "frame",
+      "name": "Address",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-3",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-3",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "Where to?",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-name-field",
+        "type": "frame",
+        "name": "Name field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Name"
+        },
+        "children": [
+         {
+          "id": "s-name",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Name",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-road-and-number-field",
+        "type": "frame",
+        "name": "Road and number field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Road and number"
+        },
+        "children": [
+         {
+          "id": "s-road-and-number",
+          "type": "text",
+          "name": "Road and number",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Road and number",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-town-field",
+        "type": "frame",
+        "name": "Town field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Town"
+        },
+        "children": [
+         {
+          "id": "s-town",
+          "type": "text",
+          "name": "Town",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Town",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-spacer-3",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-next",
+        "type": "component",
+        "name": "Next",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Next",
+        "a11y": {
+         "role": "button",
+         "label": "Next"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "sign-in",
+      "type": "frame",
+      "name": "Sign in",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-4",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-4",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "Hello again",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-email-field",
+        "type": "frame",
+        "name": "Email field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Email"
+        },
+        "children": [
+         {
+          "id": "s-email",
+          "type": "text",
+          "name": "Email",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Email",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-passcode-field",
+        "type": "frame",
+        "name": "Passcode field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Passcode"
+        },
+        "children": [
+         {
+          "id": "s-passcode",
+          "type": "text",
+          "name": "Passcode",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Passcode",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-sign-in-button",
+        "type": "component",
+        "name": "Sign in button",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Sign in",
+        "a11y": {
+         "role": "button",
+         "label": "Sign in"
+        },
+        "children": []
+       },
+       {
+        "id": "s-link",
+        "type": "text",
+        "name": "Link",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted",
+         "textAlign": "center"
+        },
+        "text": "Send me a link instead",
+        "children": []
+       },
+       {
+        "id": "s-spacer-4",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "pay",
+      "type": "frame",
+      "name": "Pay",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-5",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-5",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "How would you like to pay?",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-card-number-field",
+        "type": "frame",
+        "name": "Card number field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Card number"
+        },
+        "children": [
+         {
+          "id": "s-card-number",
+          "type": "text",
+          "name": "Card number",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Card number",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-card-details",
+        "type": "frame",
+        "name": "Card details",
+        "layout": {
+         "mode": "row",
+         "gap": "space.3",
+         "padding": "space.0",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-expiry-field",
+          "type": "frame",
+          "name": "Expiry field",
+          "layout": {
+           "mode": "row",
+           "gap": "space.2",
+           "padding": "space.3",
+           "align": "start center",
+           "wrap": false
+          },
+          "size": {
+           "w": "fill",
+           "h": 48
+          },
+          "style": {
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "a11y": {
+           "role": "textbox",
+           "label": "Expiry"
+          },
+          "children": [
+           {
+            "id": "s-expiry",
+            "type": "text",
+            "name": "Expiry",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink-muted"
+            },
+            "text": "Expiry",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "s-security-code-field",
+          "type": "frame",
+          "name": "Security code field",
+          "layout": {
+           "mode": "row",
+           "gap": "space.2",
+           "padding": "space.3",
+           "align": "start center",
+           "wrap": false
+          },
+          "size": {
+           "w": "fill",
+           "h": 48
+          },
+          "style": {
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "a11y": {
+           "role": "textbox",
+           "label": "Security code"
+          },
+          "children": [
+           {
+            "id": "s-security-code",
+            "type": "text",
+            "name": "Security code",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.body",
+             "color": "color.ink-muted"
+            },
+            "text": "Security code",
+            "children": []
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "s-total-row-2",
+        "type": "frame",
+        "name": "Total row",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "between center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-to-pay",
+          "type": "text",
+          "name": "To pay",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "To pay",
+          "children": []
+         },
+         {
+          "id": "s-45-50-2",
+          "type": "text",
+          "name": "£45.50",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "£45.50",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-spacer-5",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-pay-button",
+        "type": "component",
+        "name": "Pay button",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Pay £45.50",
+        "a11y": {
+         "role": "button",
+         "label": "Pay £45.50"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "pay-refused",
+      "type": "frame",
+      "name": "Card refused",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-6",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-6",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "That card didn't work",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-problem",
+        "type": "frame",
+        "name": "Problem",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "backgroundColor": "color.danger-soft",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "alert"
+        },
+        "children": [
+         {
+          "id": "s-the-bank-said-no",
+          "type": "text",
+          "name": "The bank said no",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.danger"
+          },
+          "text": "The bank said no",
+          "children": []
+         },
+         {
+          "id": "s-you-have-not-been-charged",
+          "type": "text",
+          "name": "You have not been charged.",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.danger"
+          },
+          "text": "You have not been charged.",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-card-number-field-2",
+        "type": "frame",
+        "name": "Card number field",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Card number"
+        },
+        "children": [
+         {
+          "id": "s-card-number-2",
+          "type": "text",
+          "name": "Card number",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Card number",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-spacer-6",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-retry",
+        "type": "component",
+        "name": "Retry",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Primary",
+         "variant": "md"
+        },
+        "text": "Use another card",
+        "a11y": {
+         "role": "button",
+         "label": "Use another card"
+        },
+        "children": []
+       },
+       {
+        "id": "s-back",
+        "type": "component",
+        "name": "Back",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Secondary",
+         "variant": "md"
+        },
+        "text": "Back to basket",
+        "a11y": {
+         "role": "button",
+         "label": "Back to basket"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "done",
+      "type": "frame",
+      "name": "Thank you",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-spacer-7",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-badge",
+        "type": "frame",
+        "name": "Badge",
+        "layout": {
+         "mode": "row",
+         "gap": "space.0",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 48,
+         "h": 48
+        },
+        "style": {
+         "backgroundColor": "color.ok-soft",
+         "borderRadius": 999,
+         "margin": "0 auto"
+        },
+        "children": [
+         {
+          "id": "s-part",
+          "type": "text",
+          "name": "✓",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ok"
+          },
+          "text": "✓",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-title-7",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.title",
+         "color": "color.ink",
+         "textAlign": "center"
+        },
+        "text": "It's on its way",
+        "children": []
+       },
+       {
+        "id": "s-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted",
+         "textAlign": "center"
+        },
+        "text": "We sent the details to your inbox.",
+        "children": []
+       },
+       {
+        "id": "s-spacer-8",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       },
+       {
+        "id": "s-track",
+        "type": "component",
+        "name": "Track",
+        "size": {
+         "w": "fill",
+         "h": 44
+        },
+        "style": {},
+        "component": {
+         "ref": "Button / Secondary",
+         "variant": "md"
+        },
+        "text": "Follow the parcel",
+        "a11y": {
+         "role": "button",
+         "label": "Follow the parcel"
+        },
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "status",
+      "type": "frame",
+      "name": "Parcel status",
+      "layout": {
+       "mode": "column",
+       "gap": "space.4",
+       "padding": "space.screen",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 390,
+       "h": 730
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card",
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "id": "s-header-7",
+        "type": "frame",
+        "name": "Header",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 28
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "s-title-8",
+          "type": "text",
+          "name": "Title",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.title",
+           "color": "color.ink"
+          },
+          "text": "Your parcel",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-steps",
+        "type": "frame",
+        "name": "Steps",
+        "layout": {
+         "mode": "column",
+         "gap": "space.3",
+         "padding": "space.4",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "s-packed",
+          "type": "text",
+          "name": "Packed",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Packed",
+          "children": []
+         },
+         {
+          "id": "s-with-the-courier",
+          "type": "text",
+          "name": "With the courier",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "With the courier",
+          "children": []
+         },
+         {
+          "id": "s-arrives-thursday",
+          "type": "text",
+          "name": "Arrives Thursday",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Arrives Thursday",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "s-spacer-9",
+        "type": "frame",
+        "name": "Spacer",
+        "size": {
+         "w": "fill",
+         "h": "fill"
+        },
+        "style": {},
+        "children": []
+       }
+      ]
+     }
+    ]
+   },
+   "layout": {
+    "basket": {
+     "x": 0,
+     "y": 0
+    },
+    "basket-empty": {
+     "x": 520,
+     "y": 0
+    },
+    "address": {
+     "x": 1040,
+     "y": 0
+    },
+    "sign-in": {
+     "x": 1560,
+     "y": 0
+    },
+    "pay": {
+     "x": 0,
+     "y": 880
+    },
+    "pay-refused": {
+     "x": 520,
+     "y": 880
+    },
+    "done": {
+     "x": 1040,
+     "y": 880
+    },
+    "status": {
+     "x": 1560,
+     "y": 880
+    }
+   }
+  },
+  {
+   "id": "components",
+   "kind": "components",
+   "name": "Components",
+   "chatIds": [],
+   "root": {
+    "id": "components-root",
+    "type": "frame",
+    "name": "Components",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "button-primary",
+      "type": "frame",
+      "name": "Button / Primary",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 484,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-sm",
+        "type": "frame",
+        "name": "sm",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 32
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.accent"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent-strong"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-sm-disabled-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-sm-loading-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.on-accent"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.on-accent"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-md",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 44
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.accent"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent-strong"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-md-disabled-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-md-loading-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.on-accent"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-2",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.on-accent"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-lg",
+        "type": "frame",
+        "name": "lg",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 52
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.accent"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent-strong"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-lg-disabled-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-lg-loading-label",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.on-accent"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.accent",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-3",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.on-accent"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "button-secondary",
+      "type": "frame",
+      "name": "Button / Secondary",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 484,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-sm-2",
+        "type": "frame",
+        "name": "sm",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 32
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.ink"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground",
+           "border": "1px solid color.ink"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-sm-disabled-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line",
+           "border": "1px solid color.ink"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-sm-loading-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-4",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-md-2",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 44
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.ink"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground",
+           "border": "1px solid color.ink"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-md-disabled-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line",
+           "border": "1px solid color.ink"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-md-loading-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-5",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-lg-2",
+        "type": "frame",
+        "name": "lg",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 52
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.ink"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground",
+           "border": "1px solid color.ink"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-lg-disabled-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line",
+           "border": "1px solid color.ink"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-lg-loading-label-2",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.ink",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-6",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "button-ghost",
+      "type": "frame",
+      "name": "Button / Ghost",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 484,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-sm-3",
+        "type": "frame",
+        "name": "sm",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 32
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-sm-disabled-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-sm-loading-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-7",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-md-3",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 44
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-md-disabled-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-md-loading-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-8",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "c-lg-3",
+        "type": "frame",
+        "name": "lg",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 52
+        },
+        "style": {
+         "borderRadius": "radius.control",
+         "backgroundColor": "color.surface"
+        },
+        "states": {
+         "hover": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.ground"
+          }
+         },
+         "focus": {
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "outline": "2px solid color.ink",
+           "outlineOffset": 2
+          }
+         },
+         "disabled": {
+          "children": [
+           {
+            "id": "c-lg-disabled-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink-muted"
+            },
+            "text": "Continue",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.line"
+          }
+         },
+         "loading": {
+          "children": [
+           {
+            "id": "c-lg-loading-label-3",
+            "type": "text",
+            "name": "Label",
+            "size": {
+             "w": "hug",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.button",
+             "color": "color.ink"
+            },
+            "text": "One moment…",
+            "children": []
+           }
+          ],
+          "style": {
+           "borderRadius": "radius.control",
+           "backgroundColor": "color.surface",
+           "opacity": 0.8
+          }
+         }
+        },
+        "a11y": {
+         "role": "button",
+         "label": "Continue"
+        },
+        "children": [
+         {
+          "id": "c-label-9",
+          "type": "text",
+          "name": "Label",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.button",
+           "color": "color.ink"
+          },
+          "text": "Continue",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "input-text",
+      "type": "frame",
+      "name": "Input / Text",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 712,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-4",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.2",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": 196,
+         "h": 36
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Email"
+        },
+        "states": {
+         "focus": {
+          "style": {
+           "backgroundColor": "color.surface",
+           "border": "2px solid color.ink",
+           "borderRadius": "radius.control"
+          }
+         },
+         "error": {
+          "style": {
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.danger",
+           "borderRadius": "radius.control"
+          }
+         },
+         "disabled": {
+          "style": {
+           "backgroundColor": "color.surface",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control",
+           "opacity": 0.5
+          }
+         }
+        },
+        "children": [
+         {
+          "id": "c-value",
+          "type": "text",
+          "name": "Value",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink-muted"
+          },
+          "text": "Email",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "input-choice",
+      "type": "frame",
+      "name": "Input / Choice",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 300,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-5",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.2",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": 196,
+         "h": 36
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "a11y": {
+         "role": "textbox",
+         "label": "Ruled paper"
+        },
+        "children": [
+         {
+          "id": "c-value-2",
+          "type": "text",
+          "name": "Value",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink-muted"
+          },
+          "text": "Ruled paper",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "input-tick",
+      "type": "frame",
+      "name": "Input / Tick box",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 300,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-6",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "hug",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-box",
+          "type": "frame",
+          "name": "Box",
+          "size": {
+           "w": 20,
+           "h": 20
+          },
+          "style": {
+           "backgroundColor": "color.ground",
+           "borderRadius": 4,
+           "border": "1px solid color.ink"
+          },
+          "children": []
+         },
+         {
+          "id": "c-gift-wrap-it",
+          "type": "text",
+          "name": "Gift wrap it",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink"
+          },
+          "text": "Gift wrap it",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "input-amount",
+      "type": "frame",
+      "name": "Input / Amount",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 300,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-7",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.2",
+         "align": "between center",
+         "wrap": false
+        },
+        "size": {
+         "w": 120,
+         "h": 36
+        },
+        "style": {
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "c-part",
+          "type": "text",
+          "name": "−",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "−",
+          "children": []
+         },
+         {
+          "id": "c-2",
+          "type": "text",
+          "name": "2",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink"
+          },
+          "text": "2",
+          "children": []
+         },
+         {
+          "id": "c-part-2",
+          "type": "text",
+          "name": "+",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "+",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "card-item",
+      "type": "frame",
+      "name": "Card / Item",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-8",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.3",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 48
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-thumbnail",
+          "type": "frame",
+          "name": "Thumbnail",
+          "size": {
+           "w": 48,
+           "h": 48
+          },
+          "style": {
+           "backgroundColor": "color.ground",
+           "borderRadius": "radius.control"
+          },
+          "children": []
+         },
+         {
+          "id": "c-dot-grid-notebook",
+          "type": "text",
+          "name": "Dot grid notebook",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink"
+          },
+          "text": "Dot grid notebook",
+          "children": []
+         },
+         {
+          "id": "c-14-00",
+          "type": "text",
+          "name": "£14.00",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink"
+          },
+          "text": "£14.00",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "card-total",
+      "type": "frame",
+      "name": "Card / Total",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-9",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "between center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-total",
+          "type": "text",
+          "name": "Total",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Total",
+          "children": []
+         },
+         {
+          "id": "c-45-50",
+          "type": "text",
+          "name": "£45.50",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "£45.50",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "card-parcel",
+      "type": "frame",
+      "name": "Card / Parcel",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-10",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "c-arrives-thursday",
+          "type": "text",
+          "name": "Arrives Thursday",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Arrives Thursday",
+          "children": []
+         },
+         {
+          "id": "c-two-items",
+          "type": "text",
+          "name": "Two items",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink-muted"
+          },
+          "text": "Two items",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "nav-top",
+      "type": "frame",
+      "name": "Navigation / Top bar",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 422,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-11",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.3",
+         "padding": "space.3",
+         "align": "between center",
+         "wrap": false
+        },
+        "size": {
+         "w": 390,
+         "h": 48
+        },
+        "style": {
+         "borderBottom": "1px solid color.line"
+        },
+        "children": [
+         {
+          "id": "c-larkspur-goods",
+          "type": "text",
+          "name": "Larkspur Goods",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Larkspur Goods",
+          "children": []
+         },
+         {
+          "id": "c-basket",
+          "type": "text",
+          "name": "Basket",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink-muted"
+          },
+          "text": "Basket",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "nav-tabs",
+      "type": "frame",
+      "name": "Navigation / Tabs",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 422,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-12",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.4",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": 390,
+         "h": 40
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-paper",
+          "type": "text",
+          "name": "Paper",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Paper",
+          "children": []
+         },
+         {
+          "id": "c-pens",
+          "type": "text",
+          "name": "Pens",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Pens",
+          "children": []
+         },
+         {
+          "id": "c-ink",
+          "type": "text",
+          "name": "Ink",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.body",
+           "color": "color.ink-muted"
+          },
+          "text": "Ink",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "nav-back",
+      "type": "frame",
+      "name": "Navigation / Back link",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 300,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-13",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.1",
+         "padding": "space.0",
+         "align": "start center",
+         "wrap": false
+        },
+        "size": {
+         "w": "hug",
+         "h": 32
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-back",
+          "type": "text",
+          "name": "‹ Back",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink"
+          },
+          "text": "‹ Back",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "feedback-notice",
+      "type": "frame",
+      "name": "Feedback / Notice",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-14",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "backgroundColor": "color.warn-soft",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "c-two-notebooks-left",
+          "type": "text",
+          "name": "Two notebooks left",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.warn"
+          },
+          "text": "Two notebooks left",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "feedback-problem",
+      "type": "frame",
+      "name": "Feedback / Problem",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-15",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "backgroundColor": "color.danger-soft",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "c-the-bank-said-no",
+          "type": "text",
+          "name": "The bank said no",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.danger"
+          },
+          "text": "The bank said no",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "feedback-empty",
+      "type": "frame",
+      "name": "Feedback / Empty",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 374,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-16",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "column",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "c-picture",
+          "type": "frame",
+          "name": "Picture",
+          "size": {
+           "w": "fill",
+           "h": 96
+          },
+          "style": {
+           "backgroundColor": "color.ground",
+           "borderRadius": "radius.control"
+          },
+          "children": []
+         },
+         {
+          "id": "c-nothing-here-yet",
+          "type": "text",
+          "name": "Nothing here yet",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ink-muted"
+          },
+          "text": "Nothing here yet",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "feedback-badge",
+      "type": "frame",
+      "name": "Feedback / Badge",
+      "layout": {
+       "mode": "column",
+       "gap": "space.3",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": 300,
+       "h": "hug"
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "color": "color.ink",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "c-md-17",
+        "type": "frame",
+        "name": "md",
+        "layout": {
+         "mode": "row",
+         "gap": "space.1",
+         "padding": "space.1",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": "hug",
+         "h": "hug"
+        },
+        "style": {
+         "backgroundColor": "color.ok-soft",
+         "borderRadius": 999,
+         "padding": "space.1 space.2"
+        },
+        "children": [
+         {
+          "id": "c-packed",
+          "type": "text",
+          "name": "Packed",
+          "size": {
+           "w": "hug",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.small",
+           "color": "color.ok"
+          },
+          "text": "Packed",
+          "children": []
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "layout": {
+    "button-primary": {
+     "x": 0,
+     "y": 0
+    },
+    "input-text": {
+     "x": 0,
+     "y": 520
+    },
+    "button-secondary": {
+     "x": 780,
+     "y": 0
+    },
+    "button-ghost": {
+     "x": 780,
+     "y": 300
+    },
+    "input-choice": {
+     "x": 780,
+     "y": 600
+    },
+    "input-tick": {
+     "x": 780,
+     "y": 800
+    },
+    "input-amount": {
+     "x": 780,
+     "y": 1000
+    },
+    "card-item": {
+     "x": 1320,
+     "y": 0
+    },
+    "card-total": {
+     "x": 1320,
+     "y": 200
+    },
+    "card-parcel": {
+     "x": 1320,
+     "y": 400
+    },
+    "nav-top": {
+     "x": 1320,
+     "y": 600
+    },
+    "nav-tabs": {
+     "x": 1320,
+     "y": 800
+    },
+    "nav-back": {
+     "x": 1320,
+     "y": 1000
+    },
+    "feedback-notice": {
+     "x": 1860,
+     "y": 0
+    },
+    "feedback-problem": {
+     "x": 1860,
+     "y": 200
+    },
+    "feedback-empty": {
+     "x": 1860,
+     "y": 400
+    },
+    "feedback-badge": {
+     "x": 1860,
+     "y": 600
+    }
+   }
+  },
+  {
+   "id": "research",
+   "kind": "research",
+   "name": "Research",
+   "chatIds": [],
+   "root": {
+    "id": "research-root",
+    "type": "frame",
+    "name": "Research",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "refused-cards",
+      "type": "frame",
+      "name": "Refused cards",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.3",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 330,
+       "h": 318
+      },
+      "style": {
+       "border": "1px dashed color.dash",
+       "borderRadius": "radius.card",
+       "backgroundColor": "color.surface"
+      },
+      "children": [
+       {
+        "id": "r-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Refused cards",
+        "children": []
+       },
+       {
+        "id": "r-notes",
+        "type": "frame",
+        "name": "Notes",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start start",
+         "wrap": true
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "r-it-just-stopped-was-i-billed",
+          "type": "frame",
+          "name": "It just stopped. Was I billed?",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "It just stopped. Was I billed?",
+            "children": []
+           },
+           {
+            "id": "r-source",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P2",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-i-pressed-it-twice-to-be-sur",
+          "type": "frame",
+          "name": "I pressed it twice to be sure.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-2",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "I pressed it twice to be sure.",
+            "children": []
+           },
+           {
+            "id": "r-source-2",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P1",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-the-red-text-was-gone-by-the",
+          "type": "frame",
+          "name": "The red text was gone by then.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-3",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "The red text was gone by then.",
+            "children": []
+           },
+           {
+            "id": "r-source-3",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P4",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-used-my-partner-s-card-inste",
+          "type": "frame",
+          "name": "Used my partner's card instead.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-4",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Used my partner's card instead.",
+            "children": []
+           },
+           {
+            "id": "r-source-4",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P2",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-nobody-to-ask-on-a-sunday",
+          "type": "frame",
+          "name": "Nobody to ask on a Sunday.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-5",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Nobody to ask on a Sunday.",
+            "children": []
+           },
+           {
+            "id": "r-source-5",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P5",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-i-checked-my-bank-app-after",
+          "type": "frame",
+          "name": "I checked my bank app after.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.danger-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-6",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "I checked my bank app after.",
+            "children": []
+           },
+           {
+            "id": "r-source-6",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P3",
+            "children": []
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "feeling-sure",
+      "type": "frame",
+      "name": "Feeling sure",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.3",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 366,
+       "h": 228
+      },
+      "style": {
+       "border": "1px dashed color.dash",
+       "borderRadius": "radius.card",
+       "backgroundColor": "color.surface"
+      },
+      "children": [
+       {
+        "id": "r-title-2",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Feeling sure",
+        "children": []
+       },
+       {
+        "id": "r-notes-2",
+        "type": "frame",
+        "name": "Notes",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start start",
+         "wrap": true
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "r-never-heard-of-this-shop",
+          "type": "frame",
+          "name": "Never heard of this shop.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.ok-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-7",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Never heard of this shop.",
+            "children": []
+           },
+           {
+            "id": "r-source-7",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P3",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-price-stayed-the-same-good",
+          "type": "frame",
+          "name": "Price stayed the same. Good.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.ok-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-8",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Price stayed the same. Good.",
+            "children": []
+           },
+           {
+            "id": "r-source-8",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P1",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-show-postage-at-the-start",
+          "type": "frame",
+          "name": "Show postage at the start.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.ok-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-9",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Show postage at the start.",
+            "children": []
+           },
+           {
+            "id": "r-source-9",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P5",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-a-real-address-helped-me",
+          "type": "frame",
+          "name": "A real address helped me.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.ok-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-10",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "A real address helped me.",
+            "children": []
+           },
+           {
+            "id": "r-source-10",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P4",
+            "children": []
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "too-slow",
+      "type": "frame",
+      "name": "Too slow",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.3",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 330,
+       "h": 262
+      },
+      "style": {
+       "border": "1px dashed color.dash",
+       "borderRadius": "radius.card",
+       "backgroundColor": "color.surface"
+      },
+      "children": [
+       {
+        "id": "r-title-3",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Too slow",
+        "children": []
+       },
+       {
+        "id": "r-notes-3",
+        "type": "frame",
+        "name": "Notes",
+        "layout": {
+         "mode": "row",
+         "gap": "space.2",
+         "padding": "space.0",
+         "align": "start start",
+         "wrap": true
+        },
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {},
+        "children": [
+         {
+          "id": "r-so-many-boxes-to-fill-in",
+          "type": "frame",
+          "name": "So many boxes to fill in.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.warn-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-11",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "So many boxes to fill in.",
+            "children": []
+           },
+           {
+            "id": "r-source-11",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P1",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-my-phone-knew-my-address",
+          "type": "frame",
+          "name": "My phone knew my address.",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.warn-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-12",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "My phone knew my address.",
+            "children": []
+           },
+           {
+            "id": "r-source-12",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P4",
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "r-six-screens-for-a-pen",
+          "type": "frame",
+          "name": "Six screens for a pen?",
+          "layout": {
+           "mode": "column",
+           "gap": "space.0",
+           "padding": "space.2",
+           "align": "between stretch",
+           "wrap": false
+          },
+          "size": {
+           "w": 148,
+           "h": 80
+          },
+          "style": {
+           "backgroundColor": "color.warn-soft",
+           "border": "1px solid color.line",
+           "borderRadius": "radius.control"
+          },
+          "children": [
+           {
+            "id": "r-quote-13",
+            "type": "text",
+            "name": "Quote",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.note",
+             "color": "color.ink"
+            },
+            "text": "Six screens for a pen?",
+            "children": []
+           },
+           {
+            "id": "r-source-13",
+            "type": "text",
+            "name": "Source",
+            "size": {
+             "w": "fill",
+             "h": "hug"
+            },
+            "style": {
+             "font": "type.noteSource",
+             "color": "color.ink-muted"
+            },
+            "text": "P3",
+            "children": []
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "reference-till",
+      "type": "frame",
+      "name": "Reference · another shop's till",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.3",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 366,
+       "h": 352
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "r-title-4",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Reference · another shop's till",
+        "children": []
+       },
+       {
+        "id": "r-picture",
+        "type": "frame",
+        "name": "Picture",
+        "layout": {
+         "mode": "row",
+         "gap": "space.3",
+         "padding": "space.4",
+         "align": "center center",
+         "wrap": false
+        },
+        "size": {
+         "w": "fill",
+         "h": 210
+        },
+        "style": {
+         "backgroundColor": "color.ground",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "r-phone-a",
+          "type": "frame",
+          "name": "Phone A",
+          "size": {
+           "w": 86,
+           "h": 172
+          },
+          "style": {
+           "backgroundColor": "color.surface",
+           "borderRadius": "radius.control",
+           "border": "1px solid color.line"
+          },
+          "children": []
+         },
+         {
+          "id": "r-phone-b",
+          "type": "frame",
+          "name": "Phone B",
+          "size": {
+           "w": 86,
+           "h": 172
+          },
+          "style": {
+           "backgroundColor": "color.surface",
+           "borderRadius": "radius.control",
+           "border": "1px solid color.line"
+          },
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "r-caption",
+        "type": "text",
+        "name": "Caption",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "The refusal sits above the button and stays put.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   },
+   "layout": {
+    "refused-cards": {
+     "x": 0,
+     "y": 0
+    },
+    "feeling-sure": {
+     "x": 346,
+     "y": 0
+    },
+    "too-slow": {
+     "x": 0,
+     "y": 334
+    },
+    "reference-till": {
+     "x": 346,
+     "y": 244
+    }
+   }
+  },
+  {
+   "id": "flows",
+   "kind": "flow",
+   "name": "Flows",
+   "chatIds": [],
+   "root": {
+    "id": "flows-root",
+    "type": "frame",
+    "name": "Flows",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "buying",
+      "type": "frame",
+      "name": "Buying",
+      "layout": {
+       "mode": "row",
+       "gap": "space.5",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": "hug",
+       "h": "hug"
+      },
+      "style": {},
+      "children": [
+       {
+        "id": "st-sign-in",
+        "type": "frame",
+        "name": "Sign in",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Sign in",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-basket",
+        "type": "frame",
+        "name": "Basket",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-2",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Basket",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-address",
+        "type": "frame",
+        "name": "Address",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-3",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Address",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-pay",
+        "type": "frame",
+        "name": "Pay",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-4",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Pay",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-done",
+        "type": "frame",
+        "name": "Thank you",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-5",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Thank you",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-empty",
+        "type": "frame",
+        "name": "Empty basket",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-6",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Empty basket",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-refused",
+        "type": "frame",
+        "name": "Card refused",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-7",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Card refused",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-help",
+        "type": "frame",
+        "name": "Ask for help",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-8",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Ask for help",
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "account",
+      "type": "frame",
+      "name": "Account",
+      "layout": {
+       "mode": "row",
+       "gap": "space.5",
+       "padding": "space.4",
+       "align": "start start",
+       "wrap": false
+      },
+      "size": {
+       "w": "hug",
+       "h": "hug"
+      },
+      "style": {},
+      "children": [
+       {
+        "id": "st-welcome",
+        "type": "frame",
+        "name": "Welcome back",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-9",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Welcome back",
+          "children": []
+         }
+        ]
+       },
+       {
+        "id": "st-parcel",
+        "type": "frame",
+        "name": "Parcel status",
+        "layout": {
+         "mode": "column",
+         "gap": "space.1",
+         "padding": "space.3",
+         "align": "start stretch",
+         "wrap": false
+        },
+        "size": {
+         "w": 112,
+         "h": 76
+        },
+        "style": {
+         "backgroundColor": "color.surface",
+         "border": "1px solid color.line",
+         "borderRadius": "radius.control"
+        },
+        "children": [
+         {
+          "id": "f-name-10",
+          "type": "text",
+          "name": "Name",
+          "size": {
+           "w": "fill",
+           "h": "hug"
+          },
+          "style": {
+           "font": "type.strong",
+           "color": "color.ink"
+          },
+          "text": "Parcel status",
+          "children": []
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "flow": {
+    "edges": [
+     {
+      "id": "edge-1",
+      "from": "st-sign-in",
+      "to": "st-basket"
+     },
+     {
+      "id": "edge-2",
+      "from": "st-basket",
+      "to": "st-address"
+     },
+     {
+      "id": "edge-3",
+      "from": "st-address",
+      "to": "st-pay"
+     },
+     {
+      "id": "edge-4",
+      "from": "st-pay",
+      "to": "st-done"
+     },
+     {
+      "id": "edge-5",
+      "from": "st-basket",
+      "to": "st-empty",
+      "label": "Takes out the last item"
+     },
+     {
+      "id": "edge-6",
+      "from": "st-pay",
+      "to": "st-refused",
+      "label": "Refused"
+     },
+     {
+      "id": "edge-7",
+      "from": "st-refused",
+      "to": "st-pay",
+      "label": "Other card",
+      "kind": "return"
+     },
+     {
+      "id": "edge-8",
+      "from": "st-refused",
+      "to": "st-basket",
+      "label": "Change items"
+     },
+     {
+      "id": "edge-9",
+      "from": "st-refused",
+      "to": "st-help"
+     },
+     {
+      "id": "edge-10",
+      "from": "st-welcome",
+      "to": "st-parcel",
+      "label": "Follow the parcel"
+     }
+    ],
+    "screens": {
+     "st-sign-in": {
+      "boardId": "screens",
+      "nodeId": "sign-in"
+     },
+     "st-basket": {
+      "boardId": "screens",
+      "nodeId": "basket"
+     },
+     "st-address": {
+      "boardId": "screens",
+      "nodeId": "address"
+     },
+     "st-pay": {
+      "boardId": "screens",
+      "nodeId": "pay"
+     },
+     "st-done": {
+      "boardId": "screens",
+      "nodeId": "done"
+     },
+     "st-empty": {
+      "boardId": "screens",
+      "nodeId": "basket-empty"
+     },
+     "st-refused": {
+      "boardId": "screens",
+      "nodeId": "pay-refused"
+     },
+     "st-welcome": {
+      "boardId": "screens",
+      "nodeId": "sign-in"
+     },
+     "st-parcel": {
+      "boardId": "screens",
+      "nodeId": "status"
+     }
+    }
+   }
+  },
+  {
+   "id": "handoff",
+   "kind": "handoff",
+   "name": "Handoff",
+   "chatIds": [],
+   "root": {
+    "id": "handoff-root",
+    "type": "frame",
+    "name": "Handoff",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "handoff-notes-for-the-build",
+      "type": "frame",
+      "name": "Notes for the build",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "handoff-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Notes for the build",
+        "children": []
+       },
+       {
+        "id": "handoff-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "mood",
+   "kind": "research",
+   "name": "Paper samples",
+   "chatIds": [],
+   "root": {
+    "id": "mood-root",
+    "type": "frame",
+    "name": "Paper samples",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "mood-cream",
+      "type": "frame",
+      "name": "Cream",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "mood-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Cream",
+        "children": []
+       },
+       {
+        "id": "mood-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "mood-grey",
+      "type": "frame",
+      "name": "Grey",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "mood-title-2",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Grey",
+        "children": []
+       },
+       {
+        "id": "mood-note-2",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "mood-kraft",
+      "type": "frame",
+      "name": "Kraft",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "mood-title-3",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Kraft",
+        "children": []
+       },
+       {
+        "id": "mood-note-3",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "wording",
+   "kind": "research",
+   "name": "Wording",
+   "chatIds": [],
+   "root": {
+    "id": "wording-root",
+    "type": "frame",
+    "name": "Wording",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "wording-buttons",
+      "type": "frame",
+      "name": "Buttons",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "wording-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Buttons",
+        "children": []
+       },
+       {
+        "id": "wording-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "wording-problems",
+      "type": "frame",
+      "name": "Problems",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "wording-title-2",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Problems",
+        "children": []
+       },
+       {
+        "id": "wording-note-2",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "shop-front",
+   "kind": "screens",
+   "name": "Shop front ideas",
+   "chatIds": [],
+   "root": {
+    "id": "shop-front-root",
+    "type": "frame",
+    "name": "Shop front ideas",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "shop-front-idea-one",
+      "type": "frame",
+      "name": "Idea one",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "shop-front-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Idea one",
+        "children": []
+       },
+       {
+        "id": "shop-front-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     },
+     {
+      "id": "shop-front-idea-two",
+      "type": "frame",
+      "name": "Idea two",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "shop-front-title-2",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "Idea two",
+        "children": []
+       },
+       {
+        "id": "shop-front-note-2",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "old",
+   "kind": "screens",
+   "name": "Set aside",
+   "chatIds": [],
+   "root": {
+    "id": "old-root",
+    "type": "frame",
+    "name": "Set aside",
+    "size": {
+     "w": "hug",
+     "h": "hug"
+    },
+    "style": {},
+    "children": [
+     {
+      "id": "old-first-try",
+      "type": "frame",
+      "name": "First try",
+      "layout": {
+       "mode": "column",
+       "gap": "space.2",
+       "padding": "space.4",
+       "align": "start stretch",
+       "wrap": false
+      },
+      "size": {
+       "w": 320,
+       "h": 160
+      },
+      "style": {
+       "backgroundColor": "color.surface",
+       "border": "1px solid color.line",
+       "borderRadius": "radius.card"
+      },
+      "children": [
+       {
+        "id": "old-title",
+        "type": "text",
+        "name": "Title",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.strong",
+         "color": "color.ink"
+        },
+        "text": "First try",
+        "children": []
+       },
+       {
+        "id": "old-note",
+        "type": "text",
+        "name": "Note",
+        "size": {
+         "w": "fill",
+         "h": "hug"
+        },
+        "style": {
+         "font": "type.small",
+         "color": "color.ink-muted"
+        },
+        "text": "Nothing decided yet.",
+        "children": []
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "links": [
+  {
+   "from": "research",
+   "to": "flows",
+   "kind": "references"
+  },
+  {
+   "from": "flows",
+   "to": "screens",
+   "kind": "uses"
+  },
+  {
+   "from": "screens",
+   "to": "components",
+   "kind": "uses"
+  },
+  {
+   "from": "screens",
+   "to": "handoff",
+   "kind": "exports"
+  },
+  {
+   "from": "components",
+   "to": "handoff",
+   "kind": "exports"
+  }
+ ],
+ "createdAt": "2026-12-28T09:00:00.000Z",
+ "updatedAt": "2026-12-28T09:00:00.000Z",
+ "skills": []
+}

@@ -12,6 +12,18 @@ A small project for trying the canvas: **Kestrel Bay Ferries**, an invented ferr
 
 It uses every node feature once or more: row, column and grid layouts; hug, fill and fixed sizes; one- and two-word `align`; `wrap`; `font` tokens; tokens inside longer values (`1px solid color.line`); `states` on buttons and fields; `responsive` overrides on the web home page; and `a11y`.
 
+## `checkout-sample`
+
+A project for checking the board workspace: **Larkspur Goods**, an invented shop for notebooks and pens. It has every kind of board, so every tab and the board graph have something to show.
+
+- **Screens:** eight phone screens (390 x 730) in two rows. Their buttons are `component` nodes that point at the Components board.
+- **Components:** 17 artboards named `Group / Name`. The button artboards hold the sizes `sm`, `md` and `lg`, each with hover, focus, disabled and loading states.
+- **Research:** three groups of notes (6, 4 and 3) and a reference.
+- **Flows:** two flows with arrows. In the first, one step has no screen and some steps lead nowhere, on purpose.
+- **Handoff**, and four small boards that don't open as tabs by themselves.
+
+To use it, follow the steps below with `checkout-sample` and `atelier-checkout-sample` in place of the names shown.
+
 ## How to use it
 
 Opening a project adds it to the recent list, and tools (including Atelier) may rewrite `atelier.json`. So copy the folder somewhere outside the repo first and open the copy.
