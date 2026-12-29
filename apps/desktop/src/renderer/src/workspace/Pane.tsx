@@ -39,6 +39,7 @@ export function Pane({
   onMeasured,
   onSwap,
   onClose,
+  focusMode,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -55,6 +56,8 @@ export function Pane({
   onMeasured: (index: 0 | 1, size: MeasuredSize | null) => void;
   onSwap: () => void;
   onClose: (index: 0 | 1) => void;
+  /** Both panels are folded: the quick bar shows above the selection in this pane. */
+  focusMode: { onOpenInspector: () => void } | null;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -130,6 +133,7 @@ export function Pane({
           onController={controller}
           onActivate={activate}
           label={`Canvas: ${title}`}
+          focusMode={focusMode}
         />
       )}
     </section>

@@ -4,16 +4,22 @@ import { ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@x
 import type { Board, Node } from "@atelier/schema";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
-import { CanvasBus, CanvasBusContext } from "./bus.ts";
+import { CanvasBus, CanvasBusContext, findRenderedElement } from "./bus.ts";
+import { HoverOutline } from "./HoverOutline.tsx";
+import { hitNode } from "./hit.ts";
+import { quickFacts } from "./inspect.ts";
 import { Outline } from "./Outline.tsx";
-import type { MeasuredSize, OutlineTarget } from "./Outline.tsx";
+import type { Drawn, MeasuredSize, OutlineTarget } from "./Outline.tsx";
+import { revealDelta } from "./overlay.ts";
 import { flowNodeId, placeArtboards } from "./placement.ts";
-import { domIdOf, findByDomId, selectionFor } from "./selection.ts";
+import { SelectionOverlay } from "./SelectionOverlay.tsx";
+import { domIdOf, selectionFor } from "./selection.ts";
 import type { Located, Selection } from "./selection.ts";
 import type { RenderContext } from "./render/index.ts";
 import { CLICK_SLOP_PX, FIT_OPTIONS, KEY_PAN_PX, viewDuration } from "./view.ts";
 
-export type CanvasViewport = { x: number; y: number; zoom: number };
+/** `auto` is true while the view is still the automatic fit (the person hasn't panned or zoomed since); it is then fitted again when the pane changes size. */
+export type CanvasViewport = { x: number; y: number; zoom: number; auto?: boolean };
 
 /** What the toolbar and the keys can ask of one canvas. */
 export type CanvasController = {
@@ -24,6 +30,8 @@ export type CanvasController = {
   fit: (artboardIndex?: number) => void;
   /** Moves keyboard focus onto the canvas itself. */
   focus: () => void;
+  /** Pans, only when it is off screen, so a part comes into view. The zoom never changes. */
+  reveal: (artboardIndex: number, domId: string) => void;
 };
 
 type SurfaceProps = {
@@ -44,6 +52,8 @@ type SurfaceProps = {
   onActivate?: () => void;
   /** Name for the canvas group; says which board it shows. */
   label?: string;
+  /** Focus mode (both panels collapsed): the quick bar shows above the selection; its button opens the inspector. */
+  focusMode?: { onOpenInspector: () => void } | null;
 };
 
 const DOT = "#e4e0d5";
@@ -72,13 +82,13 @@ function Grid() {
 }
 
 /** Tells the workspace where the view is, so it can show the zoom and remember it. */
-function ViewportReporter({ onViewport }: { onViewport: (viewport: CanvasViewport) => void }) {
+function ViewportReporter({ onViewport, autoRef }: { onViewport: (viewport: CanvasViewport) => void; autoRef: React.RefObject<boolean> }) {
   const x = useViewportStore((s) => s.transform[0]);
   const y = useViewportStore((s) => s.transform[1]);
   const zoom = useViewportStore((s) => s.transform[2]);
   useEffect(() => {
-    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(zoom)) onViewport({ x, y, zoom });
-  }, [x, y, zoom, onViewport]);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(zoom)) onViewport({ x, y, zoom, auto: autoRef.current });
+  }, [x, y, zoom, onViewport, autoRef]);
   return null;
 }
 
@@ -95,12 +105,34 @@ function Surface({
   onController,
   onActivate,
   label = "Board canvas",
+  focusMode = null,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
   const { zoomIn, zoomOut, zoomTo, getViewport, setViewport, fitView } = useReactFlow();
   // Read once: where the view starts. Later changes to the prop never move it.
   const [startAt] = useState(initialViewport);
+  // True while the view is still the automatic fit. A view saved without the flag was set by the person.
+  const autoRef = useRef(startAt === null || startAt.auto === true);
+  const onViewportRef = useRef(onViewport);
+  onViewportRef.current = onViewport;
+  const setAuto = useCallback(
+    (auto: boolean) => {
+      if (autoRef.current === auto) return;
+      autoRef.current = auto;
+      onViewportRef.current?.({ ...getViewport(), auto });
+    },
+    [getViewport],
+  );
+  const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const [measuredNow, setMeasuredNow] = useState<MeasuredSize | null>(null);
+  const reportMeasured = useCallback(
+    (size: MeasuredSize | null) => {
+      setMeasuredNow(size);
+      onMeasured(size);
+    },
+    [onMeasured],
+  );
   const [widths, setWidths] = useState<Record<string, number>>({});
   // What React Flow measured for each artboard. New node objects carry it, or React Flow would hide them until measured again.
   const measuredBy = useRef(new Map<string, { width: number; height: number }>());
@@ -168,21 +200,10 @@ function Surface({
     const target = event.target;
     if (target.closest(".react-flow__attribution")) return;
 
-    const body = target.closest(`[${BODY_ATTR}]`);
-    if (body) {
-      const key = body.getAttribute(BODY_ATTR);
-      const index = key === null ? -1 : Number(key.slice(0, key.indexOf(":")));
-      const artboard = artboards[index];
-      // The deepest element with a usable id that holds the click.
-      let element: Element | null = target.closest("[data-node-id]");
-      while (element && body.contains(element) && element.getAttribute("data-node-id") === "") {
-        element = element.parentElement?.closest("[data-node-id]") ?? null;
-      }
-      if (artboard && element && body.contains(element)) {
-        const hit = findByDomId(artboard, element.getAttribute("data-node-id") ?? "");
-        const selection = hit ? selectionFor(artboards, index, hit) : null;
-        if (selection) onSelect(selection);
-      }
+    if (target.closest(`[${BODY_ATTR}]`)) {
+      const hit = hitNode(target, artboards);
+      const selection = hit ? selectionFor(artboards, hit.index, hit.node) : null;
+      if (selection) onSelect(selection);
       return;
     }
     const label = target.closest(`[${LABEL_ATTR}]`);
@@ -217,24 +238,63 @@ function Surface({
   useEffect(() => {
     if (!onController) return;
     onController({
-      zoomIn: () => void zoomIn({ duration: duration.current }),
-      zoomOut: () => void zoomOut({ duration: duration.current }),
-      zoomTo: (zoom) => void zoomTo(zoom, { duration: duration.current }),
+      zoomIn: () => {
+        setAuto(false);
+        void zoomIn({ duration: duration.current });
+      },
+      zoomOut: () => {
+        setAuto(false);
+        void zoomOut({ duration: duration.current });
+      },
+      zoomTo: (zoom) => {
+        setAuto(false);
+        void zoomTo(zoom, { duration: duration.current });
+      },
       fit: (artboardIndex) => {
         const artboard = artboardIndex === undefined ? undefined : artboardsRef.current[artboardIndex];
         const nodes = artboard && artboardIndex !== undefined ? [{ id: flowNodeId(artboardIndex, String(artboard.id)) }] : undefined;
+        // Fitting everything is the automatic view; fitting one artboard is a choice.
+        setAuto(nodes === undefined);
         void fitView({ ...FIT_OPTIONS, ...(nodes ? { nodes } : {}), duration: duration.current });
       },
       focus: () => surface.current?.focus({ preventScroll: true }),
+      reveal: (artboardIndex, domId) => {
+        const artboard = artboardsRef.current[artboardIndex];
+        const box = surface.current?.getBoundingClientRect();
+        const body = artboard ? bus.body(flowNodeId(artboardIndex, String(artboard.id))) : null;
+        const element = findRenderedElement(body, domId);
+        if (!box || !element) return;
+        const rect = element.getBoundingClientRect();
+        const delta = revealDelta({ x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height }, { w: box.width, h: box.height });
+        if (delta.x === 0 && delta.y === 0) return;
+        setAuto(false);
+        const v = getViewport();
+        void setViewport({ x: v.x + delta.x, y: v.y + delta.y, zoom: v.zoom }, { duration: duration.current });
+      },
     });
     return () => onController(null);
-  }, [onController, zoomIn, zoomOut, zoomTo, fitView]);
+  }, [onController, zoomIn, zoomOut, zoomTo, fitView, setAuto, bus, getViewport, setViewport]);
+
+  // The pane changed size (Single or Split, a panel folded or opened, the window resized): while the view is still
+  // the automatic fit it is fitted again. React Flow's own measure of its box is what is watched, so the fit uses
+  // the new size. A view the person set is never moved.
+  const paneW = useViewportStore((s) => s.width);
+  const paneH = useViewportStore((s) => s.height);
+  const sized = useRef(false);
+  useEffect(() => {
+    if (!(paneW > 0 && paneH > 0)) return;
+    const first = !sized.current;
+    sized.current = true;
+    if (first && startAt === null) return; // React Flow makes the first fit itself
+    if (autoRef.current) void fitView({ ...FIT_OPTIONS, duration: 0 });
+  }, [paneW, paneH, fitView, startAt]);
 
   // With the canvas itself focused: arrows pan, + and - zoom, 0 fits everything.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
     const duration = viewDuration();
     const pan = (dx: number, dy: number) => {
+      setAuto(false);
       const v = getViewport();
       void setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration });
     };
@@ -253,13 +313,16 @@ function Surface({
         break;
       case "+":
       case "=":
+        setAuto(false);
         void zoomIn({ duration });
         break;
       case "-":
       case "_":
+        setAuto(false);
         void zoomOut({ duration });
         break;
       case "0":
+        setAuto(true);
         void fitView({ ...FIT_OPTIONS, duration });
         break;
       default:
@@ -269,8 +332,13 @@ function Surface({
   };
 
   const target: OutlineTarget | null = located
-    ? { bodyKey: flowNodeId(located.artboardIndex, String(located.artboard.id)), domId: domIdOf(located.node) }
+    ? {
+        bodyKey: flowNodeId(located.artboardIndex, String(located.artboard.id)),
+        domId: domIdOf(located.node),
+        isArtboard: located.ancestors.length === 0,
+      }
     : null;
+  const quick = focusMode && located ? quickFacts(located, ctx, drawn?.radius ?? null) : null;
 
   return (
     <CanvasBusContext.Provider value={bus}>
@@ -297,6 +365,10 @@ function Surface({
             nodesFocusable={false}
             edgesFocusable={false}
             panOnScroll
+            // Only a move the person made (a drag, a wheel, a pinch) has an event; a fit or a zoom button has none.
+            onMoveStart={(event) => {
+              if (event) setAuto(false);
+            }}
             zoomOnDoubleClick={false}
             minZoom={0.05}
             maxZoom={4}
@@ -310,10 +382,17 @@ function Surface({
             defaultViewport={startAt ?? { x: 40, y: 80, zoom: 1 }}
           >
             <Grid />
-            <Outline target={target} revision={ctx} onMeasured={onMeasured} />
-            {onViewport ? <ViewportReporter onViewport={onViewport} /> : null}
+            <Outline target={target} revision={ctx} onMeasured={reportMeasured} onDrawn={setDrawn} />
+            {onViewport ? <ViewportReporter onViewport={onViewport} autoRef={autoRef} /> : null}
           </ReactFlow>
         </div>
+        <HoverOutline
+          surface={surface}
+          artboards={artboards}
+          enabled={!handMode}
+          selected={target ? { artboardIndex: located!.artboardIndex, domId: target.domId } : null}
+        />
+        <SelectionOverlay drawn={drawn} quick={quick} onOpenInspector={() => focusMode?.onOpenInspector()} />
       </div>
     </CanvasBusContext.Provider>
   );

@@ -6,7 +6,8 @@ import type { LayoutMode, RememberedState } from "./state.ts";
  * personal, not design). Whatever is stored is untrusted: it is checked by hand and anything odd is ignored.
  */
 
-export type Viewport = { x: number; y: number; zoom: number };
+/** `auto`: still the automatic fit when it was saved. Saved without the flag means the person set it. */
+export type Viewport = { x: number; y: number; zoom: number; auto?: boolean };
 export type Saved = RememberedState & {
   /** Each board's pan and zoom, by board id. */
   viewports: Record<string, Viewport>;
@@ -61,7 +62,7 @@ export function parseSaved(raw: unknown): Saved | null {
     for (const [id, value] of Object.entries(vpRaw)) {
       if (count >= MAX_BOARDS) break;
       if (isId(id) && isViewport(value)) {
-        viewports[id] = { x: value.x, y: value.y, zoom: value.zoom };
+        viewports[id] = { x: value.x, y: value.y, zoom: value.zoom, ...((value as { auto?: unknown }).auto === true ? { auto: true } : {}) };
         count++;
       }
     }

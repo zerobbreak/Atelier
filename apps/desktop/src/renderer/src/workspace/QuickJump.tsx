@@ -124,7 +124,7 @@ export function QuickJump({
       }}
       className="m-0 mx-auto mt-[12vh] w-[560px] max-w-[calc(100vw-32px)] rounded-card border border-line bg-surface p-0 text-ink shadow-menu backdrop:bg-ink/25"
     >
-      <label className="flex h-12 items-center gap-2 border-b border-line px-4">
+      <label className="atelier-field flex h-12 items-center gap-2 border-b border-line px-4">
         <SearchIcon size={18} className="shrink-0 text-ink-muted" />
         <input
           ref={input}
@@ -138,7 +138,7 @@ export function QuickJump({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 border-0 bg-transparent text-[14px] outline-none"
+          className="atelier-bare-input min-w-0 flex-1 border-0 bg-transparent text-[14px]"
         />
       </label>
       <div id={listId} role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto py-1">

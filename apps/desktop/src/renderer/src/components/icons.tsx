@@ -205,7 +205,7 @@ export const BoardIcon = ({ size = 16, className }: IconProps) => (
 );
 export const ArtboardIcon = ({ size = 16, className }: IconProps) => (
   <Svg size={size} className={className}>
-    <path d="M7 3 V17 M13 3 V17 M3 7 H17 M3 13 H17" />
+    <path d="M6 3 V17 M14 3 V17 M3 6 H17 M3 14 H17" />
   </Svg>
 );
 export const TextLayerIcon = ({ size = 16, className }: IconProps) => (
@@ -216,5 +216,38 @@ export const TextLayerIcon = ({ size = 16, className }: IconProps) => (
 export const ComponentLayerIcon = ({ size = 16, className }: IconProps) => (
   <Svg size={size} className={className}>
     <path d="M10 3 L17 10 L10 17 L3 10 Z" />
+  </Svg>
+);
+export const SlotLayerIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <rect x="4" y="4" width="12" height="12" rx="2" strokeDasharray="2.5 2.5" />
+  </Svg>
+);
+export const EyeIcon = ({ size = 14, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M2 10 C5 5 15 5 18 10 C15 15 5 15 2 10 Z" />
+    <circle cx="10" cy="10" r="2" />
+  </Svg>
+);
+export const LockIcon = ({ size = 14, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <rect x="5" y="9" width="10" height="8" rx="2" />
+    <path d="M7 9 V6 a3 3 0 0 1 6 0 V9" />
+  </Svg>
+);
+export const CollapseAllIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M6 8 L10 4 L14 8 M6 16 L10 12 L14 16" />
+  </Svg>
+);
+/** The open and closed arrows of a tree row or a section heading. */
+export const TwistyOpenIcon = ({ size = 14, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M7 8 L10 12 L13 8" />
+  </Svg>
+);
+export const TwistyClosedIcon = ({ size = 14, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M8 7 L12 10 L8 13" />
   </Svg>
 );

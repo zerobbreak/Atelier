@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { BoardIcon, ChevronDownSmallIcon, SearchIcon } from "../components/icons.tsx";
+import { ArtboardIcon, BoardIcon, ChevronDownSmallIcon, SearchIcon } from "../components/icons.tsx";
 import { usePopupDismiss } from "./ActionMenu.tsx";
 import { KEY_MAP } from "./keymap.ts";
 import type { BoardTab } from "./TabBar.tsx";
@@ -106,11 +106,12 @@ export function AllBoardsMenu({
         onClick={() => pick(index, false)}
         className={`flex h-10 cursor-pointer items-center gap-2 px-3 text-[13px] ${highlighted ? "bg-ground" : ""}`}
       >
-        <BoardIcon className="shrink-0 text-ink-muted" />
+        {/* The hash marks boards that are in the tab bar, the square the others. */}
+        {isOpen ? <ArtboardIcon className="shrink-0 text-ink-muted" /> : <BoardIcon className="shrink-0 text-ink-muted" />}
         <span className={`min-w-0 truncate ${isOpen ? "font-semibold" : "font-medium"}`} title={board.name}>
           {board.name}
         </span>
-        {isOpen ? <span className="ml-1 shrink-0 text-[12px] text-ink-muted">Open</span> : null}
+        {isOpen && !highlighted ? <span className="ml-1 shrink-0 text-[12px] text-ink-muted">Open</span> : null}
         <div className="flex-1" />
         {highlighted ? (
           <>
@@ -171,7 +172,7 @@ export function AllBoardsMenu({
           className="absolute top-full right-0 z-30 mt-1 w-[344px] max-w-[calc(100vw-16px)] rounded-card border border-line bg-surface py-2 shadow-menu"
         >
           <div className="px-2 pb-1">
-            <label className="flex h-8 items-center gap-2 rounded-control border border-ink px-2 text-[13px]">
+            <label className="atelier-field flex h-8 items-center gap-2 rounded-control border border-ink px-2 text-[13px]">
               <SearchIcon className="shrink-0 text-ink-muted" />
               <input
                 ref={input}
@@ -187,7 +188,7 @@ export function AllBoardsMenu({
                   setQuery(event.target.value);
                   setActive(0);
                 }}
-                className="min-w-0 flex-1 border-0 bg-transparent text-[13px] outline-none"
+                className="atelier-bare-input min-w-0 flex-1 border-0 bg-transparent text-[13px]"
               />
             </label>
           </div>

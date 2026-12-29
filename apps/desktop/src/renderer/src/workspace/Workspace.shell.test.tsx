@@ -271,10 +271,10 @@ describe("single and split", () => {
     click(element("cmp-a1-item"));
     expect(pane(1)).toHaveTextContent("Focused");
     expect(inspectorHeading()).toHaveTextContent("Parts item 1");
-    expect(within(screen.getByRole("list", { name: "Layers of Parts" })).getByRole("button", { name: /Parts item 1/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("tree", { name: "Layers of Parts" })).getByRole("treeitem", { name: /Parts item 1/ })).toBeInTheDocument();
     fireEvent.pointerDown(within(pane(0)).getByTestId("canvas-surface"));
     expect(pane(0)).toHaveTextContent("Focused");
-    expect(screen.getByRole("list", { name: "Layers of Screens" })).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Layers of Screens" })).toBeInTheDocument();
   });
 
   it("Ctrl+1 and Ctrl+2 switch panes, and Escape acts on the focused pane only", async () => {
@@ -397,12 +397,13 @@ describe("panels", () => {
     installApi();
     mount();
     const u = userEvent.setup();
-    await u.click(within(screen.getByRole("list", { name: "Layers of Screens" })).getByRole("button", { name: /Screens item 2/ }));
+    await u.click(screen.getByRole("button", { name: "Expand Screens artboard 2" }));
+    await u.click(within(screen.getByRole("tree", { name: "Layers of Screens" })).getByRole("treeitem", { name: /Screens item 2/ }));
     expect(inspectorHeading()).toHaveTextContent("Screens item 2");
     await u.click(screen.getByRole("tab", { name: "Assets" }));
-    expect(screen.getByText("No assets yet")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Filter assets/ })).toBeInTheDocument();
     await u.click(screen.getByRole("tab", { name: "Layers" }));
-    expect(screen.getByRole("list", { name: "Layers of Screens" })).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Layers of Screens" })).toBeInTheDocument();
   });
 });
 
@@ -481,13 +482,17 @@ describe("focus and the zoom keys", () => {
     expect(screen.getByText("Screens board · Screens artboard 1 · Focus mode")).toBeInTheDocument();
   });
 
-  it("choosing a layer keeps keyboard focus on that layer's button", async () => {
+  it("choosing a layer keeps keyboard focus in the layers tree, with that layer as its active row", async () => {
     installApi();
     mount();
-    const row = within(screen.getByRole("list", { name: "Layers of Screens" })).getByRole("button", { name: /Screens item 2/ });
-    await userEvent.setup().click(row);
+    const tree = screen.getByRole("tree", { name: "Layers of Screens" });
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "Expand Screens artboard 2" }));
+    const row = within(tree).getByRole("treeitem", { name: /Screens item 2/ });
+    await u.click(row);
     expect(inspectorHeading()).toHaveTextContent("Screens item 2");
-    expect(row).toHaveFocus();
+    expect(tree).toHaveFocus();
+    expect(tree.getAttribute("aria-activedescendant")).toBe(row.id);
   });
 
   it("Ctrl+Shift+= zooms in too, since that is how + is typed, and the page never zooms", async () => {

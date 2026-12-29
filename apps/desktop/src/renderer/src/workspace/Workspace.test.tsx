@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Node, Project } from "@atelier/schema";
 import { installApi, makeProject } from "../test-utils.ts";
-import { describeIssue, isColour, plain } from "../canvas/Inspector.tsx";
+import { describeIssue, isColour, plain } from "../canvas/plain.ts";
 import { Workspace } from "./Workspace.tsx";
 
 beforeEach(() => localStorage.clear());
@@ -81,6 +81,15 @@ const element = (id: string) => {
   return el as HTMLElement;
 };
 const outline = () => screen.queryByTestId("selection-outline");
+/** The workspace's polite announcements. The layers tree and the id copy button have their own status regions, so match by text. */
+const announced = () => screen.getAllByRole("status").map((el) => el.textContent ?? "").join(" | ");
+/** One value cell of the inspector (X, Y, W, H or a styled row), by its field id. */
+const field = (id: string) => {
+  const el = inspector().querySelector(`[data-field="${id}"]`);
+  if (!el) throw new Error(`no field ${id} in the inspector`);
+  return el as HTMLElement;
+};
+const tree = () => screen.getByRole("tree", { name: "Layers of Screens" });
 /** Where React Flow has put the view: flow origin on screen, and the zoom. */
 function view() {
   const t = (document.querySelector(".react-flow__viewport") as HTMLElement).style.transform;
@@ -128,7 +137,7 @@ describe("the surface", () => {
     expect(node).not.toHaveAttribute("tabindex");
     expect(node).not.toHaveClass("draggable");
     expect(node.style.pointerEvents).toBe("all"); // so a click reaches the artboard
-    expect(document.querySelectorAll("input, textarea, [contenteditable]").length).toBe(0);
+    expect(screen.getByTestId("canvas-surface").querySelectorAll("input, textarea, [contenteditable]").length).toBe(0);
   });
 
   it("keeps React Flow's attribution and opens it in the browser, not a new window", async () => {
@@ -195,9 +204,9 @@ describe("selecting", () => {
     click(element("title"));
     const panel = within(inspector());
     expect(panel.getByRole("heading", { level: 2, name: "Title" })).toBeInTheDocument();
-    expect(panel.getByRole("region", { name: "Text" })).toBeInTheDocument();
+    expect(panel.getByRole("group", { name: "Text" })).toBeInTheDocument();
     expect(panel.getByText("Hello there")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Selected Title");
+    expect(announced()).toContain("Selected Title");
   });
 
   it("a click on the empty surface clears the selection", async () => {
@@ -260,22 +269,35 @@ describe("selecting", () => {
     expect(heading()).toHaveTextContent("Screens");
   });
 
-  it("the inspector lists the artboards as buttons that select, then path and children as buttons", async () => {
+  it("the board overview lists the artboards as buttons that select, and focus follows", async () => {
     installApi();
     mount(projectWith(sampleBoard()));
     const u = userEvent.setup();
     const panel = () => within(inspector());
-    expect(panel().getByText("Artboards", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
+    expect(panel().getByText(/2 artboards/)).toBeInTheDocument();
     await u.click(panel().getByRole("button", { name: /^Home/ }));
     expect(panel().getByRole("heading", { level: 2, name: "Home" })).toBeInTheDocument();
     expect(panel().getByRole("heading", { level: 2 })).toHaveFocus(); // focus follows, so a keyboard user isn't dropped
-    await u.click(panel().getByRole("button", { name: /^Hero/ })); // a child
-    expect(panel().getByRole("heading", { level: 2, name: "Hero" })).toBeInTheDocument();
-    const path = panel().getByRole("navigation", { name: "Path to this element" });
-    await u.click(within(path).getByRole("button", { name: /^Home/ }));
-    expect(panel().getByRole("heading", { level: 2, name: "Home" })).toBeInTheDocument();
-    await u.click(panel().getByRole("button", { name: "Clear selection" }));
-    expect(panel().getByRole("heading", { level: 2, name: "Screens" })).toBeInTheDocument();
+  });
+
+  it("the layers tree selects with a click and follows a click on the canvas", async () => {
+    installApi();
+    mount(projectWith(sampleBoard()));
+    const u = userEvent.setup();
+    await u.click(within(tree()).getByRole("treeitem", { name: "Home" }));
+    expect(within(inspector()).getByRole("heading", { level: 2, name: "Home" })).toBeInTheDocument();
+    await u.click(within(tree()).getByRole("treeitem", { name: "Hero" }));
+    expect(within(inspector()).getByRole("heading", { level: 2, name: "Hero" })).toBeInTheDocument();
+    click(element("title")); // the tree opens the way to it and marks it
+    await waitFor(() => expect(within(tree()).getByRole("treeitem", { name: "Title" })).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("Escape and Clear: with nothing selected the inspector goes back to the board", async () => {
+    installApi();
+    mount(projectWith(sampleBoard()));
+    click(element("title"));
+    await userEvent.setup().keyboard("{Escape}{Escape}{Escape}");
+    expect(within(inspector()).getByRole("heading", { level: 2, name: "Screens" })).toBeInTheDocument();
   });
 
   it("selecting from the inspector draws the outline on that element", async () => {
@@ -308,7 +330,8 @@ describe("the outline", () => {
     mockRects({ title: { left: 140, top: 180, width: 220, height: 40 } });
     mount(projectWith(sampleBoard()));
     click(element("title"));
-    await waitFor(() => expect(within(inspector()).getByText("Drawn at").nextElementSibling).toHaveTextContent("220 × 40 px"));
+    await waitFor(() => expect(field("w")).toHaveTextContent("220"));
+    expect(field("h")).toHaveTextContent("40");
   });
 
   it("keeps the line 2 screen pixels and the size in design pixels after zooming", async () => {
@@ -333,7 +356,8 @@ describe("the outline", () => {
       expect(parseFloat(box.style.width)).toBeCloseTo(220, 1);
       expect(parseFloat(box.style.outline) * z).toBeCloseTo(2, 1);
     });
-    expect(within(inspector()).getByText("Drawn at").nextElementSibling).toHaveTextContent("220 × 40 px");
+    expect(field("w")).toHaveTextContent("220");
+    expect(field("h")).toHaveTextContent("40");
   });
 
   it("is measured again after a reload moves things, and after a theme change", async () => {
@@ -395,7 +419,7 @@ describe("following the file", () => {
     changed.root.children[0]!.children[0]!.children = [];
     view.update({ project: projectWith(changed) });
     await waitFor(() => expect(within(inspector()).getByRole("heading", { level: 2, name: "Screens" })).toBeInTheDocument());
-    expect(screen.getByRole("status")).toHaveTextContent("The selected element is no longer on the board.");
+    expect(announced()).toContain("The selected element is no longer on the board.");
     expect(outline()).not.toBeInTheDocument();
   });
 
@@ -440,7 +464,7 @@ describe("states", () => {
     mount(projectWith(sampleBoard({ root: n("root") })));
     expect(screen.getByText("There's nothing on this board yet")).toBeInTheDocument();
     expect(screen.queryByTestId("canvas-surface")).not.toBeInTheDocument();
-    expect(within(inspector()).getByText("Artboards", { selector: "dt" }).nextElementSibling).toHaveTextContent("0");
+    expect(within(inspector()).getByText(/0 artboards/)).toBeInTheDocument();
   });
 
   it("shows a board with just a root that has content as one artboard", () => {
@@ -473,37 +497,38 @@ describe("states", () => {
 });
 
 describe("the inspector's details", () => {
-  it("shows the stored style next to what was drawn, a swatch for colours, and plain-words issues", async () => {
+  it("shows the stored style as the token that was written, what it resolves to, and plain-words problems", async () => {
     installApi();
     mount(projectWith(sampleBoard()));
     await userEvent.setup().click(within(inspector()).getByRole("button", { name: /^Home/ }));
     const panel = within(inspector());
-    const style = panel.getByRole("region", { name: "Style" });
-    expect(within(style).getByText("as written: color.brand")).toBeInTheDocument();
-    expect(within(style).getByText("drawn as: #3355ff")).toBeInTheDocument();
-    expect(within(style).getAllByTestId("swatch")[0]).toHaveStyle({ backgroundColor: "#3355ff" });
-    const issues = panel.getByRole("region", { name: "Issues" });
-    expect(within(issues).getByText(/"position" isn't a style Atelier draws/)).toBeInTheDocument();
-    expect(within(issues).getByText(/names a token this project doesn't have/)).toBeInTheDocument();
-    // Layout and size as stored.
-    const size = panel.getByRole("region", { name: "Size and layout" });
-    expect(within(size).getByText("Width").nextElementSibling).toHaveTextContent("400");
-    expect(within(size).getByText("Layout").nextElementSibling).toHaveTextContent("column");
-    expect(within(size).getByText("Gap").nextElementSibling).toHaveTextContent("space.2");
+    const fill = field("fill");
+    expect(fill).toHaveTextContent("color/brand");
+    expect(fill).toHaveTextContent("#3355FF");
+    expect(within(fill).getByTestId("swatch")).toHaveStyle({ backgroundColor: "#3355ff" });
+    const problems = panel.getByRole("group", { name: "Problems" });
+    expect(within(problems).getByText(/"position" isn't a style Atelier draws/)).toBeInTheDocument();
+    expect(within(problems).getByText(/names a token this project doesn't have/)).toBeInTheDocument();
+    // Size and layout as stored.
+    expect(field("w")).toHaveTextContent("400");
+    expect(field("h")).toHaveTextContent("300");
+    const auto = field("auto-layout");
+    expect(auto).toHaveTextContent(/column/i);
+    expect(auto).toHaveTextContent(/Gap 8/); // space.2, resolved
   });
 
-  it("shows component, a11y and children without ever using a11y.role as a role", async () => {
+  it("shows component, accessibility and states without ever using a11y.role as a role", async () => {
     installApi();
     mount(projectWith(sampleBoard()));
     const u = userEvent.setup();
-    await u.click(within(inspector()).getByRole("button", { name: /^Home/ }));
-    await u.click(within(inspector()).getByRole("button", { name: /^Call to action/ }));
+    await u.click(within(tree()).getByRole("treeitem", { name: "Home" }));
+    await u.click(within(tree()).getByRole("treeitem", { name: "Call to action" }));
     const panel = within(inspector());
-    const component = panel.getByRole("region", { name: "Component" });
+    const component = panel.getByRole("group", { name: "Component" });
     expect(within(component).getByText("Button")).toBeInTheDocument();
     expect(within(component).getByText("primary")).toBeInTheDocument();
     expect(within(component).getByText('{"label":"Go"}')).toBeInTheDocument();
-    const a11y = panel.getByRole("region", { name: "Accessibility" });
+    const a11y = panel.getByRole("group", { name: "Accessibility" });
     expect(within(a11y).getByText("button")).toBeInTheDocument();
     expect(document.querySelectorAll('[role="button"]').length).toBe(0);
   });
@@ -516,7 +541,7 @@ describe("the inspector's details", () => {
     about.responsive = { sm: { style: {} } };
     mount(projectWith(board));
     await userEvent.setup().click(within(inspector()).getByRole("button", { name: /^About/ }));
-    const region = within(inspector()).getByRole("region", { name: "States and breakpoints" });
+    const region = within(inspector()).getByRole("group", { name: "States and breakpoints" });
     expect(within(region).getByText("States").nextElementSibling).toHaveTextContent("hover");
     expect(within(region).getByText("Breakpoints").nextElementSibling).toHaveTextContent("sm");
     expect(within(region).getByText("This artboard").nextElementSibling).toHaveTextContent("sm"); // 300px wide
@@ -546,8 +571,8 @@ describe("untrusted data", () => {
     const panel = within(inspector());
     expect(panel.getByRole("heading", { level: 2, name: "Unnamed text" })).toBeInTheDocument(); // empty name still gets a name
     expect(panel.getAllByText(evil).length).toBeGreaterThan(0);
-    await u.click(panel.getByRole("button", { name: (name) => name.startsWith(evil) }));
-    expect(panel.getByText('a"] [b')).toBeInTheDocument();
+    await u.click(within(tree()).getByRole("treeitem", { name: (name) => name.startsWith(evil) }));
+    expect(panel.getByText('a"] [b')).toBeInTheDocument(); // the id, quiet at the foot of the panel
     expect(outline()).toBeInTheDocument(); // an id full of quotes and brackets measured fine
   });
 

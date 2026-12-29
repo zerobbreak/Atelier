@@ -49,6 +49,16 @@ body {
   outline-offset: 2px;
 }
 
+/* A search field inside a bordered label: the label shows one focus ring and the input none of its own.
+   Unlayered, like the rule above, so Tailwind's `outline-none` could not do this. */
+.atelier-bare-input:focus-visible {
+  outline: none;
+}
+.atelier-field:has(.atelier-bare-input:focus-visible) {
+  outline: 2px solid #b84a22;
+  outline-offset: 2px;
+}
+
 /* Headings get focus programmatically on screen changes (for screen readers), not from Tab.
    Unlayered CSS beats Tailwind's `outline-none`, so suppress the ring here. */
 [tabindex="-1"]:focus {
@@ -95,6 +105,15 @@ body {
 }
 /* The canvas group is focusable for keyboard pan and zoom; show it as an inset ring so it isn't clipped. */
 .atelier-canvas:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The layers tree keeps focus on itself; the active row shows the focus ring. */
+.atelier-tree:focus-visible {
+  outline: none;
+}
+.atelier-tree:focus-visible .atelier-tree-active {
+  outline: 2px solid #b84a22;
   outline-offset: -2px;
 }
 

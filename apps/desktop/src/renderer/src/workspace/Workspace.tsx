@@ -7,9 +7,9 @@ import { Rail } from "../components/Rail.tsx";
 import { btnSecondary } from "../components/ui.ts";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
 import { IssueBanner } from "../canvas/IssueBanner.tsx";
-import type { MeasuredSize } from "../canvas/Outline.tsx";
+import type { Measured } from "../canvas/inspect.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
-import { isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
+import { domIdOf, isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
 import type { Selection } from "../canvas/selection.ts";
 import { AllBoardsMenu } from "./AllBoardsMenu.tsx";
 import { AssetsPanel } from "./AssetsPanel.tsx";
@@ -20,6 +20,7 @@ import { LayersPanel } from "./LayersPanel.tsx";
 import { boardTitle, Pane } from "./Pane.tsx";
 import type { PaneModel } from "./Pane.tsx";
 import { CollapsedStrip, InspectorFrame, LeftPanel } from "./Panels.tsx";
+import type { InspectorTab } from "./Panels.tsx";
 import { QuickJump } from "./QuickJump.tsx";
 import type { JumpResult } from "./QuickJump.tsx";
 import { Separator } from "./Separator.tsx";
@@ -79,10 +80,11 @@ export function Workspace({
   // Set when the board being looked at disappeared from the file and another open board took its place.
   const [movedTo, setMovedTo] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("design");
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [zooms, setZooms] = useState<[number, number]>([100, 100]);
-  const [measured, setMeasured] = useState<[MeasuredSize | null, MeasuredSize | null]>([null, null]);
+  const [measured, setMeasured] = useState<[Measured | null, Measured | null]>([null, null]);
   const controllers = useRef<[CanvasController | null, CanvasController | null]>([null, null]);
   const panesBox = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<{ boardId: string; artboardIndex: number | null; n: number } | null>(null);
@@ -187,11 +189,20 @@ export function Workspace({
   const onController = useCallback((index: PaneIndex, controller: CanvasController | null) => {
     controllers.current[index] = controller;
   }, []);
-  const onMeasured = useCallback((index: PaneIndex, size: MeasuredSize | null) => {
+  const onMeasured = useCallback((index: PaneIndex, size: Measured | null) => {
     setMeasured((prev) => {
       const before = prev[index];
-      if (before === size || (before && size && before.w === size.w && before.h === size.h)) return prev;
-      const next: [MeasuredSize | null, MeasuredSize | null] = [prev[0], prev[1]];
+      const same =
+        before !== null &&
+        size !== null &&
+        before.w === size.w &&
+        before.h === size.h &&
+        before.x === size.x &&
+        before.y === size.y &&
+        before.radius === size.radius &&
+        before.lines === size.lines;
+      if (before === size || same) return prev;
+      const next: [Measured | null, Measured | null] = [prev[0], prev[1]];
       next[index] = size;
       return next;
     });
@@ -314,6 +325,7 @@ export function Workspace({
       artboards={focusedModel?.artboards ?? []}
       located={located}
       onSelect={(selection) => select(focusBoard.id, selection)}
+      onReveal={(selection) => focused()?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }))}
     />
   );
   const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
@@ -379,7 +391,16 @@ export function Workspace({
                   onTab={(tab) => dispatch({ type: "set-left-tab", tab })}
                   onCollapse={() => dispatch({ type: "toggle-layers" })}
                   layers={layers}
-                  assets={<AssetsPanel project={project} board={focusBoard} />}
+                  assets={
+                    <AssetsPanel
+                      project={project}
+                      board={focusBoard}
+                      theme={theme}
+                      onJump={(asset) =>
+                        goTo({ key: `a:${asset.boardId}:${asset.selection.id}`, kind: "artboard", name: "", where: "", boardId: asset.boardId, selection: asset.selection })
+                      }
+                    />
+                  }
                 />
               )}
               <div className="flex min-w-0 flex-1 flex-col">
@@ -413,6 +434,9 @@ export function Workspace({
                           onActivate={onActivate}
                           onSelect={onSelectFromCanvas}
                           onMeasured={onMeasured}
+                          focusMode={
+                            both && focusIndex === index ? { onOpenInspector: () => dispatch({ type: "toggle-inspector" }) } : null
+                          }
                           onSwap={swapPanes}
                           onClose={closePane}
                         />
@@ -453,7 +477,7 @@ export function Workspace({
               onExpand={() => dispatch({ type: "toggle-inspector" })}
             />
           ) : (
-            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })}>
+            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })} tab={inspectorTab} onTab={setInspectorTab}>
               <InspectorPanel
                 board={focusBoard}
                 artboards={focusedModel?.artboards ?? []}
@@ -463,6 +487,7 @@ export function Workspace({
                 onSelect={(selection) => select(focusBoard.id, selection, true)}
                 onClear={() => select(focusBoard.id, null, true)}
                 focusToken={focusToken}
+                layerCount={focusedModel?.layerCount}
               />
             </InspectorFrame>
           )}

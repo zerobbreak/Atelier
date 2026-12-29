@@ -42,7 +42,7 @@ export function Rail({
   return (
     <nav
       aria-label="Primary"
-      className="flex w-14 shrink-0 flex-col items-center border-r border-line bg-surface"
+      className={`flex w-14 shrink-0 flex-col items-center bg-surface ${workspace ? "" : "border-r border-line"}`}
     >
       <div className={`flex items-center justify-center ${workspace ? "h-12" : "h-16"}`}>
         <Logo />

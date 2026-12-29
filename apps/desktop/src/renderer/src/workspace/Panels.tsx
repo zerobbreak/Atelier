@@ -120,15 +120,43 @@ export function LeftPanel({
         aria-labelledby={`left-tab-${tab}`}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        {tab === "layers" ? layers : assets}
+        {/* Layers stays mounted while Assets is shown, so the tree keeps its folds, filter and scroll. */}
+        <div hidden={tab !== "layers"} className="flex min-h-0 flex-1 flex-col">
+          {layers}
+        </div>
+        {tab === "assets" ? assets : null}
       </div>
     </aside>
   );
 }
 
-/** The inspector's frame, 328px and full height below the header: a 40px top row and the slot below it. */
-export function InspectorFrame({ onCollapse, children }: { onCollapse: () => void; children: ReactNode }) {
+export type InspectorTab = "design" | "suggested";
+
+/** What the Suggested tab shows. B9 fills it; until then the tab says so and has no count. */
+export type SuggestedSlot = { count: number; content: ReactNode };
+
+/**
+ * The inspector's frame, 328px and full height below the header: a 40px tab row and the slot below it. Prototype is
+ * shown but off: there is nothing behind it yet. Both panels stay mounted so each keeps its own scroll.
+ */
+export function InspectorFrame({
+  onCollapse,
+  tab,
+  onTab,
+  suggested,
+  children,
+}: {
+  onCollapse: () => void;
+  tab: InspectorTab;
+  onTab: (tab: InspectorTab) => void;
+  suggested?: SuggestedSlot;
+  children: ReactNode;
+}) {
   const keys = KEY_MAP["inspector-panel"].keys;
+  const count = suggested?.count ?? 0;
+  const tabBase = "flex flex-1 cursor-pointer items-center justify-center gap-1.5 border-b-2 text-[13px]";
+  const tabOn = "border-accent font-semibold text-ink";
+  const tabOff = "border-transparent font-medium text-ink-muted hover:text-ink";
   return (
     <aside aria-label="Inspector" className="flex w-[328px] shrink-0 flex-col border-l border-line bg-surface">
       <div className="flex shrink-0 border-b border-line">
@@ -136,10 +164,37 @@ export function InspectorFrame({ onCollapse, children }: { onCollapse: () => voi
           <button
             type="button"
             role="tab"
-            aria-selected="true"
-            className="flex flex-1 items-center justify-center border-b-2 border-accent text-[13px] font-semibold text-ink"
+            id="inspector-tab-design"
+            aria-selected={tab === "design"}
+            aria-controls="inspector-panel-design"
+            onClick={() => onTab("design")}
+            className={`${tabBase} ${tab === "design" ? tabOn : tabOff}`}
           >
             Design
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-disabled="true"
+            title="Prototype comes with flows"
+            className={`${tabBase} cursor-not-allowed border-transparent font-medium text-ink-muted opacity-60`}
+          >
+            Prototype
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="inspector-tab-suggested"
+            aria-selected={tab === "suggested"}
+            aria-controls="inspector-panel-suggested"
+            onClick={() => onTab("suggested")}
+            className={`${tabBase} ${tab === "suggested" ? tabOn : tabOff}`}
+          >
+            Suggested
+            {count > 0 ? (
+              <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{count}</span>
+            ) : null}
           </button>
         </div>
         <button
@@ -152,8 +207,27 @@ export function InspectorFrame({ onCollapse, children }: { onCollapse: () => voi
           <ChevronRightIcon />
         </button>
       </div>
-      <div role="tabpanel" className="flex min-h-0 flex-1 flex-col">
+      <div
+        role="tabpanel"
+        id="inspector-panel-design"
+        aria-labelledby="inspector-tab-design"
+        hidden={tab !== "design"}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {children}
+      </div>
+      <div
+        role="tabpanel"
+        id="inspector-panel-suggested"
+        aria-labelledby="inspector-tab-suggested"
+        hidden={tab !== "suggested"}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        {suggested?.content ?? (
+          <p className="p-4 text-[13px] leading-5 text-ink-muted">
+            Nothing is suggested right now. Changes an agent proposes will wait here for you to accept or decline.
+          </p>
+        )}
       </div>
     </aside>
   );
