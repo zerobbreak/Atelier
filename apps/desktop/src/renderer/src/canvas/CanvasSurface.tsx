@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@xyflow/react";
+import { findNode } from "@atelier/schema";
 import type { Board, Node } from "@atelier/schema";
+import { freshNodeId } from "../workspace/gestureOps.ts";
+import { readText } from "../workspace/fieldOps.ts";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
 import { CanvasBus, CanvasBusContext, findRenderedElement } from "./bus.ts";
+import { GestureOverlay } from "./GestureOverlay.tsx";
 import { HoverOutline } from "./HoverOutline.tsx";
 import { hitNode } from "./hit.ts";
+import type { DropSpec, InsertKind, IntentHandler, Placement, PointerSpot } from "./intents.ts";
 import { quickFacts } from "./inspect.ts";
 import { Outline } from "./Outline.tsx";
 import type { Drawn, MeasuredSize, OutlineTarget } from "./Outline.tsx";
 import { revealDelta } from "./overlay.ts";
 import { flowNodeId, placeArtboards } from "./placement.ts";
 import { SelectionOverlay } from "./SelectionOverlay.tsx";
+import { TextEditor } from "./TextEditor.tsx";
+import type { TextTarget } from "./TextEditor.tsx";
 import { domIdOf, selectionFor } from "./selection.ts";
 import type { Located, Selection } from "./selection.ts";
+import { breakpointFor } from "./render/index.ts";
 import type { RenderContext } from "./render/index.ts";
+import { useGestures } from "./useGestures.ts";
 import { CLICK_SLOP_PX, FIT_OPTIONS, KEY_PAN_PX, viewDuration } from "./view.ts";
 
 /** `auto` is true while the view is still the automatic fit (the person hasn't panned or zoomed since); it is then fitted again when the pane changes size. */
@@ -32,6 +41,14 @@ export type CanvasController = {
   focus: () => void;
   /** Pans, only when it is off screen, so a part comes into view. The zoom never changes. */
   reveal: (artboardIndex: number, domId: string) => void;
+  /** Opens the in-place editor on a text part (by id). A part that is not drawn yet is opened as soon as it is. */
+  editText: (nodeId: string, isNew?: boolean) => void;
+  /** Where each artboard is drawn now, by artboard position (canvas units). */
+  placements: () => Placement[];
+  /** A drag from the Assets panel is over the canvas: show where it would go (null hides it). */
+  previewDrop: (spot: PointerSpot | null, spec: DropSpec) => void;
+  /** The drag ended: add the part where the pointer is. False when the pointer is not over a frame. */
+  commitDrop: (spot: PointerSpot, spec: DropSpec) => boolean;
 };
 
 type SurfaceProps = {
@@ -56,6 +73,14 @@ type SurfaceProps = {
   focusMode?: { onOpenInspector: () => void } | null;
   /** An artboard is selected: the arrow keys move it (the workspace's key handler does that), so they don't pan the view. */
   holdArrows?: boolean;
+  /** The tool in use: `move` (also the default), or `frame`, `shape` or `text` to draw. `hand` is `handMode`. */
+  tool?: string;
+  /** Saves what a gesture made. Without it the canvas only shows and selects. */
+  onIntent?: IntentHandler;
+  /** A gesture that can't be done says why. */
+  onRefuse?: (message: string) => void;
+  /** A part drawn with a tool was saved. */
+  onInserted?: (what: InsertKind, id: string) => void;
 };
 
 const DOT = "#e4e0d5";
@@ -109,6 +134,10 @@ function Surface({
   label = "Board canvas",
   focusMode = null,
   holdArrows = false,
+  tool = "move",
+  onIntent,
+  onRefuse,
+  onInserted,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -142,12 +171,38 @@ function Surface({
   const pressed = useRef<{ x: number; y: number } | null>(null);
 
   const positions = useMemo(() => placeArtboards(board, widths), [board, widths]);
+  const positionsRef = useRef<Placement[]>(positions);
+  positionsRef.current = positions;
+
+  const gestures = useGestures({
+    surface,
+    bus,
+    board,
+    artboards,
+    placements: positions,
+    located,
+    drawn,
+    tool,
+    handMode,
+    getView: getViewport,
+    onIntent,
+    onRefuse,
+    onInserted,
+    makeId: (base) => freshNodeId(board, base),
+  });
+  const gesturesRef = useRef(gestures);
+  gesturesRef.current = gestures;
+  const preview = gestures.preview;
+  const movingArtboard = preview !== null && preview.kind === "artboard" ? preview : null;
+  const drawing = tool === "frame" || tool === "shape" || tool === "text";
+
   const nodes = useMemo<ArtboardFlowNode[]>(
     () =>
       artboards.map((node, index) => ({
         id: flowNodeId(index, String(node.id)),
         type: "artboard",
-        position: positions[index] ?? { x: 0, y: 0 },
+        // An artboard being dragged shows at its new place; nothing is saved until the drop.
+        position: movingArtboard !== null && movingArtboard.index === index ? { x: movingArtboard.x, y: movingArtboard.y } : (positions[index] ?? { x: 0, y: 0 }),
         measured: measuredBy.current.get(flowNodeId(index, String(node.id))),
         data: { node, ctx },
         // React Flow turns pointer events off on nodes that can't be dragged or selected.
@@ -157,8 +212,51 @@ function Surface({
         connectable: false,
         focusable: false,
       })),
-    [artboards, positions, ctx],
+    [artboards, positions, ctx, movingArtboard],
   );
+
+  // ---- the text editor ----
+  const [editTarget, setEditTarget] = useState<TextTarget | null>(null);
+  // A text part that was asked for before it is drawn (it was just saved): it opens once it is.
+  const [wantedEdit, setWantedEdit] = useState<{ nodeId: string; isNew: boolean } | null>(null);
+  const textTarget = useCallback(
+    (nodeId: string, isNew: boolean): TextTarget | null => {
+      for (let index = 0; index < artboards.length; index++) {
+        const artboard = artboards[index]!;
+        const found = findNode(artboard, nodeId);
+        if (found === null) continue;
+        if (found.node.type !== "text") return null;
+        return {
+          bodyKey: flowNodeId(index, String(artboard.id)),
+          node: found.node,
+          text: readText(found.node, breakpointFor(artboard)).value,
+          isNew,
+        };
+      }
+      return null;
+    },
+    [artboards],
+  );
+  useEffect(() => {
+    if (wantedEdit === null) return;
+    const target = textTarget(wantedEdit.nodeId, wantedEdit.isNew);
+    if (target === null) return;
+    setWantedEdit(null);
+    setEditTarget(target);
+  }, [wantedEdit, textTarget]);
+  // Enter and Escape give the keyboard back to the canvas. Leaving by clicking somewhere else (an inspector field, say)
+  // does not: the keyboard is where the person put it.
+  const closeEditor = (refocus = true) => {
+    setEditTarget(null);
+    if (refocus) surface.current?.focus({ preventScroll: true });
+  };
+  const commitText = (text: string, byBlur = false) => {
+    const target = editTarget;
+    closeEditor(!byBlur);
+    // A new text part that was emptied keeps its first words: an empty one would be invisible.
+    if (target === null || (target.isNew && text === "")) return;
+    void onIntent?.({ kind: "text", nodeId: target.node.id, text });
+  };
 
   // Hug-width artboards report their width once drawn; the row of unplaced artboards is spaced from it.
   const onNodesChange = useCallback((changes: { toArray(): { type: string; id?: string; dimensions?: { width: number; height: number } }[] }) => {
@@ -199,6 +297,8 @@ function Surface({
     const dragged = moved(event);
     pressed.current = null;
     if (handMode) return; // the hand only moves the view
+    if (drawing && onIntent) return; // a click with a drawing tool adds a part (the gesture), it does not select
+    if (gestures.didDrag()) return; // the click a browser sends after a drag (a move, a resize, Escape) is not a choice
     if (dragged || !(event.target instanceof Element)) return; // a pan is not a click
     const target = event.target;
     if (target.closest(".react-flow__attribution")) return;
@@ -231,6 +331,16 @@ function Surface({
   const onPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
     pressed.current = { x: event.clientX, y: event.clientY };
     onActivate?.();
+    gestures.onPointerDown(event);
+  };
+
+  // A double click on a text part edits it where it is.
+  const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!onIntent || handMode || tool !== "move" || !(event.target instanceof Element)) return;
+    const hit = hitNode(event.target, artboards);
+    if (!hit || hit.node.type !== "text") return;
+    const target = textTarget(hit.node.id, false);
+    if (target !== null) setEditTarget(target);
   };
 
   // The controller for the toolbar and the keys. It always acts on the latest view.
@@ -274,6 +384,10 @@ function Surface({
         const v = getViewport();
         void setViewport({ x: v.x + delta.x, y: v.y + delta.y, zoom: v.zoom }, { duration: duration.current });
       },
+      editText: (nodeId, isNew = false) => setWantedEdit({ nodeId, isNew }),
+      placements: () => positionsRef.current,
+      previewDrop: (spot, spec) => gesturesRef.current.previewDrop(spot, spec),
+      commitDrop: (spot, spec) => gesturesRef.current.commitDrop(spot, spec),
     });
     return () => onController(null);
   }, [onController, zoomIn, zoomOut, zoomTo, fitView, setAuto, bus, getViewport, setViewport]);
@@ -353,10 +467,12 @@ function Surface({
           aria-label={`${label}. Arrow keys move the view, plus and minus zoom, 0 fits every artboard.`}
           tabIndex={0}
           data-testid="canvas-surface"
-          className={`atelier-canvas absolute inset-0 ${handMode ? "atelier-hand" : ""}`}
+          className={`atelier-canvas absolute inset-0 ${handMode ? "atelier-hand" : ""} ${drawing && !handMode && onIntent ? "atelier-draw" : ""}`}
           onPointerDownCapture={onPointerDownCapture}
+          onMouseDownCapture={gestures.onMouseDownCapture}
           onClickCapture={onClickCapture}
           onClick={onClick}
+          onDoubleClick={onDoubleClick}
           onKeyDown={onKeyDown}
         >
           <ReactFlow<ArtboardFlowNode>
@@ -386,7 +502,13 @@ function Surface({
             defaultViewport={startAt ?? { x: 40, y: 80, zoom: 1 }}
           >
             <Grid />
-            <Outline target={target} revision={ctx} onMeasured={reportMeasured} onDrawn={setDrawn} />
+            <Outline
+              target={target}
+              revision={ctx}
+              onMeasured={reportMeasured}
+              onDrawn={setDrawn}
+              quiet={preview !== null && (preview.kind === "resize" || preview.kind === "artboard")}
+            />
             {onViewport ? <ViewportReporter onViewport={onViewport} autoRef={autoRef} /> : null}
           </ReactFlow>
         </div>
@@ -396,7 +518,17 @@ function Surface({
           enabled={!handMode}
           selected={target ? { artboardIndex: located!.artboardIndex, domId: target.domId } : null}
         />
-        <SelectionOverlay drawn={drawn} quick={quick} onOpenInspector={() => focusMode?.onOpenInspector()} />
+        <GestureOverlay preview={preview} />
+        <SelectionOverlay
+          drawn={movingArtboard !== null ? null : drawn}
+          quick={quick}
+          onOpenInspector={() => focusMode?.onOpenInspector()}
+          previewBox={preview !== null && preview.kind === "resize" ? preview.box : null}
+          onHandleDown={onIntent && !handMode ? gestures.startResize : undefined}
+        />
+        {editTarget !== null ? (
+          <TextEditor surface={surface} target={editTarget} dark={ctx.theme === "dark"} onCommit={commitText} onCancel={() => closeEditor()} />
+        ) : null}
       </div>
     </CanvasBusContext.Provider>
   );

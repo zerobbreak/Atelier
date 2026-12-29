@@ -3,6 +3,7 @@ import { useViewportStore } from "@xyflow/react";
 import { ChevronRightIcon, SparkleIcon } from "../components/icons.tsx";
 import { KEY_MAP } from "../workspace/keymap.ts";
 import type { Quick } from "./inspect.ts";
+import type { Handle } from "./geometry.ts";
 import type { Drawn } from "./Outline.tsx";
 import { HANDLE, placeDistance, placeQuickBar, placeSizeChip, showHandles } from "./overlay.ts";
 import type { Rect, Size } from "./overlay.ts";
@@ -39,11 +40,17 @@ export function SelectionOverlay({
   drawn,
   quick,
   onOpenInspector,
+  previewBox = null,
+  onHandleDown,
 }: {
   drawn: Drawn | null;
   /** Set in focus mode (both panels collapsed): the quick bar is shown, with these facts. */
   quick: Quick | null;
   onOpenInspector: () => void;
+  /** While a resize is under way: where the selection would be (canvas units). The handles and the size chip follow it. */
+  previewBox?: { x: number; y: number; w: number; h: number } | null;
+  /** A press on a handle starts a resize. Without it the handles are only drawn. */
+  onHandleDown?: (handle: Handle, event: React.PointerEvent<HTMLElement>) => void;
 }) {
   const [x, y, zoom] = useViewportStore((s) => s.transform);
   const width = useViewportStore((s) => s.width);
@@ -61,33 +68,51 @@ export function SelectionOverlay({
     w: b.w * zoom,
     h: b.h * zoom,
   });
-  const box = toScreen(drawn.box);
+  const shownBox = previewBox ?? drawn.box;
+  const box = toScreen(shownBox);
   const artboard = toScreen(drawn.artboard);
-  const label = `${Math.round(drawn.box.w)} × ${Math.round(drawn.box.h)}`;
+  const label = `${Math.round(shownBox.w)} × ${Math.round(shownBox.h)}`;
   const chip: Size = chipSize ?? { w: 64, h: 20 };
   const sizeAt = placeSizeChip(box, chip, pane);
-  const distance = drawn.isArtboard ? null : placeDistance(box, artboard, { w: 28, h: 20 }, pane);
+  const distance = drawn.isArtboard || previewBox ? null : placeDistance(box, artboard, { w: 28, h: 20 }, pane);
   const distanceLabel = String(Math.round(drawn.box.x - drawn.artboard.x));
   const bar: Size = barSize ?? { w: 360, h: 44 };
   const barAt = quick ? placeQuickBar(box, bar, pane, 20) : null;
-  const corners: [number, number][] = [
-    [box.x, box.y],
-    [box.x + box.w, box.y],
-    [box.x, box.y + box.h],
-    [box.x + box.w, box.y + box.h],
+  const corners: [Handle, number, number][] = [
+    ["nw", box.x, box.y],
+    ["ne", box.x + box.w, box.y],
+    ["sw", box.x, box.y + box.h],
+    ["se", box.x + box.w, box.y + box.h],
   ];
   const keys = KEY_MAP["inspector-panel"].keys;
 
   return (
     <div aria-hidden={quick ? undefined : "true"} className="pointer-events-none absolute inset-0 z-10 overflow-hidden" data-testid="selection-overlay">
+      {previewBox ? (
+        <i
+          data-testid="resize-preview"
+          aria-hidden="true"
+          className="absolute box-border"
+          style={{ left: box.x, top: box.y, width: box.w, height: box.h, border: `2px dashed ${ACCENT}`, background: "rgb(184 74 34 / 0.06)" }}
+        />
+      ) : null}
       {showHandles(box)
-        ? corners.map(([cx, cy], i) => (
+        ? corners.map(([handle, cx, cy]) => (
             <i
-              key={i}
+              key={handle}
               data-testid="selection-handle"
+              data-handle={handle}
               aria-hidden="true"
-              className="absolute box-border bg-white"
-              style={{ left: cx - HANDLE / 2, top: cy - HANDLE / 2, width: HANDLE, height: HANDLE, border: `2px solid ${ACCENT}` }}
+              onPointerDown={onHandleDown ? (event) => onHandleDown(handle, event) : undefined}
+              className={`absolute box-border bg-white ${onHandleDown ? "pointer-events-auto" : ""}`}
+              style={{
+                left: cx - HANDLE / 2,
+                top: cy - HANDLE / 2,
+                width: HANDLE,
+                height: HANDLE,
+                border: `2px solid ${ACCENT}`,
+                cursor: onHandleDown ? (handle === "nw" || handle === "se" ? "nwse-resize" : "nesw-resize") : undefined,
+              }}
             />
           ))
         : null}

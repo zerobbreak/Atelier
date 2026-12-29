@@ -24,7 +24,7 @@ export type KeyActions = {
   duplicate: () => boolean;
   /** F2: the inspector's name field. */
   rename: () => boolean;
-  /** Enter on a selected text part: the inspector's text field. */
+  /** Enter on a selected text part: edit it in place on the canvas. */
   editText: () => boolean;
   /** An arrow key on a selected artboard, in px (10 with Shift). */
   nudge: (dx: number, dy: number) => boolean;
@@ -86,6 +86,15 @@ export function useWorkspaceKeys(actions: KeyActions) {
           break;
         case "tool-hand":
           a.tool("hand");
+          break;
+        case "tool-frame":
+          a.tool("frame");
+          break;
+        case "tool-shape":
+          a.tool("shape");
+          break;
+        case "tool-text":
+          a.tool("text");
           break;
         case "layers-panel":
           a.toggleLayers();

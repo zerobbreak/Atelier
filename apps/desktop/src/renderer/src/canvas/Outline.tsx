@@ -83,12 +83,15 @@ export function Outline({
   revision,
   onMeasured,
   onDrawn,
+  quiet = false,
 }: {
   target: OutlineTarget | null;
   /** Changes whenever the artboards' content may have changed. */
   revision: unknown;
   onMeasured: (size: Measured | null) => void;
   onDrawn?: (drawn: Drawn | null) => void;
+  /** Keep measuring but draw nothing (a gesture shows its own preview). */
+  quiet?: boolean;
 }) {
   const bus = useContext(CanvasBusContext);
   const { screenToFlowPosition } = useReactFlow();
@@ -191,7 +194,7 @@ export function Outline({
     };
   }, [measure]);
 
-  if (!shown) return null;
+  if (!shown || quiet) return null;
   const { box, radius } = shown;
   const line = 2 / z;
   return (

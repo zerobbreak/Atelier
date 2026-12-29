@@ -2,10 +2,12 @@ import { useCallback } from "react";
 import type { Board, Node } from "@atelier/schema";
 import { CanvasSurface } from "../canvas/CanvasSurface.tsx";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
+import type { InsertKind, Intent } from "../canvas/intents.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import type { RenderContext } from "../canvas/render/index.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
-import { CloseIcon, SwapIcon } from "../components/icons.tsx";
+import { CloseIcon, FrameToolIcon, SwapIcon } from "../components/icons.tsx";
+import { btnPrimary } from "../components/ui.ts";
 
 /** What one pane shows: a board, worked out once by the workspace. */
 export type PaneModel = {
@@ -40,6 +42,11 @@ export function Pane({
   onSwap,
   onClose,
   focusMode,
+  tool,
+  onIntent,
+  onRefuse,
+  onInserted,
+  onAddFrame,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -58,6 +65,15 @@ export function Pane({
   onClose: (index: 0 | 1) => void;
   /** Both panels are folded: the quick bar shows above the selection in this pane. */
   focusMode: { onOpenInspector: () => void } | null;
+  /** The tool in use (`move`, `hand`, `frame`, `shape` or `text`). */
+  tool: string;
+  /** A gesture on this pane's board, to be saved. Resolves to whether it was saved. */
+  onIntent: (boardId: string, intent: Intent) => Promise<boolean>;
+  onRefuse: (message: string) => void;
+  /** A part drawn with a tool was saved. */
+  onInserted: (boardId: string, what: InsertKind, id: string) => void;
+  /** The empty board's "Add a frame" button. */
+  onAddFrame: (boardId: string) => void;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -67,6 +83,8 @@ export function Pane({
   const select = useCallback((s: Selection | null) => onSelect(boardId, s), [onSelect, boardId]);
   const measured = useCallback((size: MeasuredSize | null) => onMeasured(index, size), [onMeasured, index]);
   const activate = useCallback(() => onActivate(index), [onActivate, index]);
+  const intent = useCallback((i: Intent) => onIntent(boardId, i), [onIntent, boardId]);
+  const inserted = useCallback((what: InsertKind, id: string) => onInserted(boardId, what, id), [onInserted, boardId]);
 
   return (
     <section
@@ -111,11 +129,15 @@ export function Pane({
       ) : null}
       {empty ? (
         <div className="flex flex-1 items-center justify-center bg-ground p-8">
-          <div className="max-w-[40ch] text-center">
+          <div className="flex max-w-[44ch] flex-col items-center text-center">
             <p className="text-[16px] font-semibold">There's nothing on this board yet</p>
             <p className="mt-1 text-[14px] leading-[22px] text-ink-muted">
-              Screens added to this board in atelier.json will appear here.
+              Add a frame to start designing here. Screens added to this board in atelier.json will appear here too.
             </p>
+            <button type="button" onClick={() => onAddFrame(boardId)} className={`${btnPrimary("lg")} mt-4`}>
+              <FrameToolIcon />
+              Add a frame
+            </button>
           </div>
         </div>
       ) : (
@@ -135,6 +157,10 @@ export function Pane({
           label={`Canvas: ${title}`}
           focusMode={focusMode}
           holdArrows={located !== null && located.ancestors.length === 0}
+          tool={tool}
+          onIntent={intent}
+          onRefuse={onRefuse}
+          onInserted={inserted}
         />
       )}
     </section>

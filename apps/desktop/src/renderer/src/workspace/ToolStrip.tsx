@@ -14,8 +14,6 @@ import { withKeys } from "./keymap.ts";
 import type { KeyId } from "./keymap.ts";
 import type { ToolId } from "./state.ts";
 
-const EDITING_NEXT = "Drawing on the canvas comes with the next update";
-
 type Tool = {
   key: KeyId;
   Icon: ComponentType<{ size?: number }>;
@@ -27,9 +25,9 @@ type Tool = {
 
 const TOOLS: Tool[] = [
   { key: "tool-move", Icon: MoveToolIcon, live: "move" },
-  { key: "tool-frame", Icon: FrameToolIcon, reason: EDITING_NEXT },
-  { key: "tool-shape", Icon: ShapeToolIcon, reason: EDITING_NEXT },
-  { key: "tool-text", Icon: TextToolIcon, reason: EDITING_NEXT },
+  { key: "tool-frame", Icon: FrameToolIcon, live: "frame" },
+  { key: "tool-shape", Icon: ShapeToolIcon, live: "shape" },
+  { key: "tool-text", Icon: TextToolIcon, live: "text" },
   { key: "tool-pen", Icon: PenToolIcon, reason: "Atelier has no pen shapes, so there is nothing to draw with it" },
   { key: "tool-image", Icon: ImageToolIcon, reason: "Atelier has no images yet" },
   { key: "tool-comment", Icon: CommentToolIcon, reason: "Atelier has no comments yet" },
@@ -39,7 +37,7 @@ const TOOLS: Tool[] = [
 const button = "flex size-10 shrink-0 items-center justify-center rounded-control";
 
 /**
- * The vertical tool strip, 48px wide. Move and Hand work. The others are disabled and say why. It scrolls when
+ * The vertical tool strip, 48px wide. Move, Frame, Shape, Text and Hand work. The others are disabled and say why. It scrolls when
  * the window is too short for all of it.
  */
 export function ToolStrip({ tool, onTool }: { tool: ToolId; onTool: (tool: ToolId) => void }) {

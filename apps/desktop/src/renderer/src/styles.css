@@ -129,3 +129,23 @@ body {
 .atelier-thin-scrollbar {
   scrollbar-width: thin;
 }
+
+/* Drawing with the Frame, Shape or Text tool: the cursor is a crosshair everywhere on the canvas. */
+.atelier-draw .react-flow__pane,
+.atelier-draw .react-flow__node,
+.atelier-draw .react-flow__node * {
+  cursor: crosshair !important;
+}
+/* Nothing on the canvas is selected by dragging across it: a drag moves a part or draws, it never selects words. */
+.atelier-canvas {
+  user-select: none;
+}
+
+/* The layers tree and the assets list are dragged from: pressing and moving must not select their labels (a rename field still can be). */
+.atelier-tree,
+.atelier-assets {
+  user-select: none;
+}
+.atelier-tree input {
+  user-select: text;
+}

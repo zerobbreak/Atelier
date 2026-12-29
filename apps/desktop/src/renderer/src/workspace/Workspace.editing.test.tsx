@@ -384,11 +384,13 @@ describe("keys", () => {
     expect(api.edit).not.toHaveBeenCalled();
   });
 
-  it("Enter moves to the text of a selected text part, and F2 to the name", async () => {
+  it("Enter edits the text of a selected text part in place, and F2 moves to the name", async () => {
     mount();
     select("title");
     key({ key: "Enter" });
-    await waitFor(() => expect(within(inspector()).getByRole("textbox", { name: /content|text/i })).toHaveFocus());
+    expect(await screen.findByTestId("text-editor")).toHaveFocus();
+    key({ key: "Escape" }, screen.getByTestId("text-editor"));
+    await waitFor(() => expect(screen.queryByTestId("text-editor")).not.toBeInTheDocument());
     (document.activeElement as HTMLElement).blur();
     key({ key: "F2" });
     await waitFor(() => expect(within(inspector()).getByRole("textbox", { name: "Name" })).toHaveFocus());
@@ -405,6 +407,8 @@ describe("keys", () => {
     const place = board().layout?.about;
     expect(place?.x).toBeDefined();
     expect(sent(api)[0]!.edit.type).toBe("board");
+    // The other artboard had no saved place either: saving one must not make it jump, so it is kept where it was drawn.
+    expect(board().layout?.home).toBeDefined();
   });
 });
 
@@ -437,13 +441,16 @@ describe("new boards", () => {
 });
 
 describe("the tool strip", () => {
-  it("keeps Frame, Shape and Text disabled with a reason until drawing arrives", () => {
+  it("has Frame, Shape and Text live, and Pen, Image and Comment off with a reason", () => {
     mount();
     const strip = screen.getByRole("toolbar", { name: "Tools" });
     for (const name of [/^Frame/, /^Shape/, /^Text/]) {
+      expect(within(strip).getByRole("button", { name })).not.toHaveAttribute("aria-disabled");
+    }
+    for (const name of [/^Pen/, /^Image/, /^Comment/]) {
       const button = within(strip).getByRole("button", { name });
       expect(button).toHaveAttribute("aria-disabled", "true");
-      expect(button.getAttribute("title")).toMatch(/next update/);
+      expect(button.getAttribute("title")).toMatch(/: .{8,}/);
     }
   });
 });

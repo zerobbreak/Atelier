@@ -188,6 +188,38 @@ export function readSize(node: Node, bp: Breakpoint | undefined, axis: "w" | "h"
   return { value: base as "hug" | "fill" | number | undefined, override: false };
 }
 
+/**
+ * Sets the width and the height in one go (a resize with the handles). Each axis follows the same rule as `sizeOps`: it
+ * changes the override it comes from, else the base. The overrides go in ONE operation, because each sends the whole
+ * `responsive` object and a second one would put the first one's value back. An axis left out, or already at that size,
+ * is left alone (so a `hug` side stays `hug`).
+ */
+export function sizeBothOps(board: Board, nodeId: string, to: { w?: number; h?: number }): FieldResult {
+  const found = findInBoard(board, nodeId);
+  if (found === null) return refuse(GONE);
+  const { node, breakpoint } = found;
+  const base: { w?: number; h?: number } = {};
+  const over: { w?: number; h?: number } = {};
+  for (const axis of ["w", "h"] as const) {
+    const value = to[axis];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < 0 || value > MAX_SIZE_PX) return refuse("That size isn't one Atelier can draw.");
+    const now = readSize(node, breakpoint, axis);
+    if (now.value === value) continue;
+    (now.override ? over : base)[axis] = value;
+  }
+  const ops: BoardOperation[] = [];
+  if (base.w !== undefined || base.h !== undefined) ops.push({ op: "update", nodeId: node.id, set: { size: base } });
+  if (over.w !== undefined || over.h !== undefined) {
+    ops.push(
+      overrideUpdate(node, breakpoint!, (ov) => {
+        ov["size"] = { ...(isRecord(ov["size"]) ? ov["size"] : {}), ...over };
+      }),
+    );
+  }
+  return { ok: true, ops };
+}
+
 export function sizeOps(board: Board, nodeId: string, axis: "w" | "h", text: string): FieldResult {
   const found = findInBoard(board, nodeId);
   if (found === null) return refuse(GONE);

@@ -245,7 +245,7 @@ describe("the assets panel", () => {
     mount({ ...base, boards: [...base.boards, parts], brain: { ...base.brain, componentMap: [{ designComponent: "Card" }] as never } });
     const u = userEvent.setup();
     await u.click(screen.getByRole("tab", { name: "Assets" }));
-    const card = screen.getByRole("button", { name: /Card/ });
+    const card = screen.getByRole("button", { name: /^Card/ });
     expect(card).toHaveAttribute("aria-disabled", "true");
     expect(card.getAttribute("title")).toBeTruthy();
     await u.click(screen.getByRole("button", { name: /^Button/ }));

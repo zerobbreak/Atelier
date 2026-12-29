@@ -7,7 +7,7 @@ export type PaneIndex = 0 | 1;
 export type LayoutMode = "single" | "split";
 export type LeftTab = "layers" | "assets";
 /** The tools that work today. The strip shows more, but those are disabled. */
-export type ToolId = "move" | "hand";
+export type ToolId = "move" | "hand" | "frame" | "shape" | "text";
 
 export const MIN_RATIO = 0.1;
 export const MAX_RATIO = 0.9;

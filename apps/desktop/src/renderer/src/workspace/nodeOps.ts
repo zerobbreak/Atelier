@@ -8,7 +8,7 @@ import { findInBoard } from "./fieldOps.ts";
 export type PartResult = { ok: true; ops: BoardOperation[]; select: string | null; newId?: string } | { ok: false; reason: string };
 
 /** The node's parent in the whole board, and its place among the parent's children. */
-function parentOf(board: Board, nodeId: string): { parent: Node; index: number } | null {
+export function parentOf(board: Board, nodeId: string): { parent: Node; index: number } | null {
   for (const { node } of walkNodes(board.root)) {
     const index = childNodes(node).findIndex((c) => c.id === nodeId);
     if (index !== -1) return { parent: node, index };

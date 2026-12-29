@@ -8,6 +8,7 @@ import { Rail } from "../components/Rail.tsx";
 import { btnSecondary } from "../components/ui.ts";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
 import { IssueBanner } from "../canvas/IssueBanner.tsx";
+import type { DropSpec, InsertKind, Intent, PointerSpot } from "../canvas/intents.ts";
 import type { Measured } from "../canvas/inspect.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
 import { domIdOf, isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
@@ -29,13 +30,14 @@ import { TabBar } from "./TabBar.tsx";
 import type { BoardTab } from "./TabBar.tsx";
 import { ToolStrip } from "./ToolStrip.tsx";
 import { own, visibleBoardIds } from "./state.ts";
-import type { PaneIndex } from "./state.ts";
+import type { PaneIndex, ToolId } from "./state.ts";
 import { useWorkspace } from "./useWorkspace.ts";
 import { useWorkspaceKeys } from "./useWorkspaceKeys.ts";
 import { KEY_MAP } from "./keymap.ts";
-import { artboardPlace, findInBoard, positionOps } from "./fieldOps.ts";
+import { artboardPlace, findInBoard, nameOps, positionOps } from "./fieldOps.ts";
+import { freshNodeId, insertProblem, pinUnplaced, planIntent } from "./gestureOps.ts";
 import { NewBoardDialog } from "./NewBoardDialog.tsx";
-import { deleteOps, duplicateOps } from "./nodeOps.ts";
+import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
 import { EditRefused, useEditing } from "./useEditing.ts";
 
 const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
@@ -257,7 +259,16 @@ export function Workspace({
   const selectedBoard = selectedModel?.board ?? null;
 
   // A run of arrow keys on an artboard is saved once, after 400 ms without a key or when focus leaves.
-  const nudgeRun = useRef<{ boardId: string; nodeId: string; x: number; y: number; drawn: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const nudgeRun = useRef<{
+    boardId: string;
+    nodeId: string;
+    x: number;
+    y: number;
+    drawn: { x: number; y: number } | null;
+    /** Where every artboard was drawn when the run began: the ones with no saved place are pinned there. */
+    placements: { x: number; y: number }[];
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
   const flushNudge = useCallback(() => {
     const run = nudgeRun.current;
     if (run === null) return;
@@ -266,7 +277,8 @@ export function Workspace({
     void editingRef.current.send(run.boardId, (b) => {
       const r = positionOps(b, run.nodeId, { x: run.x, y: run.y }, run.drawn);
       if (!r.ok) throw new EditRefused(r.reason);
-      return r.ops;
+      // Saving one place would make the artboards that have none jump: they are kept where they are drawn.
+      return r.ops.length === 0 ? r.ops : [...r.ops, ...pinUnplaced(b, run.placements, run.nodeId)];
     });
   }, []);
   const flushRef = useRef(flushNudge);
@@ -296,7 +308,8 @@ export function Workspace({
     }
     if (run === null) {
       const here = artboardPlace(selectedBoard, found, drawn);
-      run = { boardId: selectedBoard.id, nodeId, x: here.x, y: here.y, drawn, timer: setTimeout(() => undefined, 0) };
+      const placements = controllers.current[focusIndex]?.placements() ?? [];
+      run = { boardId: selectedBoard.id, nodeId, x: here.x, y: here.y, drawn, placements, timer: setTimeout(() => undefined, 0) };
     }
     clearTimeout(run.timer);
     run.x += dx;
@@ -335,6 +348,137 @@ export function Workspace({
     return true;
   };
 
+  // ---- gestures on the canvas, the layers and the assets ----
+  const tokensRef = useRef(project.brain.tokens);
+  tokensRef.current = project.brain.tokens;
+  const boardsRef = useRef(boardsById);
+  boardsRef.current = boardsById;
+
+  /**
+   * Saves what a gesture made. The operations are built from the board as it is when the save's turn comes, so
+   * two quick gestures never undo each other. One gesture is one save, so one undo step.
+   */
+  const onIntent = useCallback((id: string, intent: Intent): Promise<boolean> => {
+    flushRef.current();
+    const select =
+      intent.kind === "insert" || intent.kind === "new-artboard"
+        ? intent.id
+        : intent.kind === "move" || intent.kind === "move-artboard"
+          ? intent.nodeId
+          : undefined;
+    return editingRef.current.send(
+      id,
+      (board) => {
+        const planned = planIntent(board, intent, tokensRef.current);
+        if (!planned.ok) throw new EditRefused(planned.reason);
+        return planned.ops;
+      },
+      select === undefined ? undefined : { select },
+    );
+  }, []);
+  const onRefuse = useCallback((message: string) => editingRef.current.report(message), []);
+
+  /** A part drawn with a tool is saved: the tool goes back to Move, and a new text opens for typing. */
+  const onInserted = useCallback(
+    (id: string, what: InsertKind, nodeId: string) => {
+      dispatch({ type: "set-tool", tool: "move" });
+      if (what !== "text") return;
+      const index = visibleRef.current.indexOf(id);
+      controllers.current[index === -1 ? 0 : index]?.editText(nodeId, true);
+    },
+    [dispatch],
+  );
+
+  /** The empty board's first frame: no place of its own, the canvas puts it. */
+  const addFirstFrame = useCallback(
+    (id: string) => {
+      const board = boardsRef.current.get(id);
+      if (board === undefined) return;
+      const nodeId = freshNodeId(board, "frame");
+      const intent: Intent = { kind: "new-artboard", id: nodeId, x: 0, y: 0, placements: [] };
+      // A second press (a double click, a held key) finds the board no longer empty and adds nothing.
+      void editingRef.current
+        .send(
+          id,
+          (b) => {
+            if (!isEmptyRoot(b.root)) return [];
+            const planned = planIntent(b, intent, tokensRef.current);
+            if (!planned.ok) throw new EditRefused(planned.reason);
+            return planned.ops;
+          },
+          { select: nodeId },
+        )
+        .then((saved) => {
+          if (saved) dispatch({ type: "set-tool", tool: "move" });
+        });
+    },
+    [dispatch],
+  );
+
+  /** Frame (F) on a board with nothing on it adds the first frame at once: there is no canvas to draw on yet. */
+  const chooseTool = (tool: ToolId) => {
+    if (focusedModel?.empty && (tool === "frame" || tool === "shape" || tool === "text")) {
+      if (tool === "frame") addFirstFrame(focusedModel.board.id);
+      else editing.report("This board has no frame yet. Add one first with Frame (F): shapes and text go inside a frame.");
+      return;
+    }
+    dispatch({ type: "set-tool", tool });
+  };
+
+  const renameLayer = useCallback((id: string, nodeId: string, name: string): Promise<boolean> => {
+    flushRef.current();
+    return editingRef.current.send(id, (board) => {
+      const r = nameOps(board, nodeId, name);
+      if (!r.ok) throw new EditRefused(r.reason);
+      return r.ops;
+    });
+  }, []);
+
+  /** Where the Insert button would put a component: inside the selected frame, else after the selected part. */
+  const insertSpot = (board: Board, located: ReturnType<typeof locate>): { parentId: string; index: number } | null => {
+    if (located === null) return null;
+    const node = located.node;
+    if (node.type === "frame") return { parentId: node.id, index: node.children.length };
+    const found = parentOf(board, node.id);
+    return found === null ? null : { parentId: found.parent.id, index: found.index + 1 };
+  };
+  const insertAt = focusedModel ? insertSpot(focusedModel.board, focusedModel.located) : null;
+  const insertReason: string | null =
+    focusedModel === null || focusedModel === undefined
+      ? "There is no board to add it to"
+      : insertAt === null
+        ? "Select a frame on the board first: the component goes inside it"
+        : insertProblem(focusedModel.board, insertAt.parentId, "component");
+  const insertComponent = (component: string) => {
+    if (focusedModel === null || focusedModel === undefined || insertAt === null) return;
+    const id = freshNodeId(focusedModel.board, "component");
+    void onIntent(focusedModel.board.id, { kind: "insert", what: "component", id, parentId: insertAt.parentId, index: insertAt.index, component });
+  };
+
+  // A drag from the Assets panel: the canvas under the pointer shows where it would go, and takes it when let go.
+  const dropPane = useRef<PaneIndex | null>(null);
+  const paneAt = (target: EventTarget | null): PaneIndex | null => {
+    const value = target instanceof Element ? target.closest("[data-pane]")?.getAttribute("data-pane") : null;
+    return value === "0" ? 0 : value === "1" ? 1 : null;
+  };
+  const dragOver = (spot: PointerSpot | null, spec: DropSpec) => {
+    const pane = spot === null ? null : paneAt(spot.target);
+    if (dropPane.current !== null && dropPane.current !== pane) controllers.current[dropPane.current]?.previewDrop(null, spec);
+    dropPane.current = pane;
+    if (pane !== null && spot !== null) controllers.current[pane]?.previewDrop(spot, spec);
+  };
+  const dropOn = (spot: PointerSpot, spec: DropSpec) => {
+    const pane = paneAt(spot.target);
+    if (pane === null) return; // let go over a panel: nothing to say
+    const controller = controllers.current[pane];
+    if (controller === null || controller === undefined) {
+      editing.report("This board has no frame yet. Add one first, then drop the component inside it.");
+      return;
+    }
+    dispatch({ type: "focus-pane", pane });
+    if (!controller.commitDrop(spot, spec)) editing.report("Drop it on a frame: a component goes inside one.");
+  };
+
   const doUndo = (): boolean => {
     if (editing.history.undo === null && !editing.busy) return false;
     flushNudge();
@@ -349,7 +493,7 @@ export function Workspace({
   };
 
   useWorkspaceKeys({
-    tool: (tool) => dispatch({ type: "set-tool", tool }),
+    tool: chooseTool,
     toggleLayers: () => dispatch({ type: "toggle-layers" }),
     toggleInspector: () => dispatch({ type: "toggle-inspector" }),
     focusPane: (pane) => {
@@ -363,6 +507,10 @@ export function Workspace({
     zoomIn: () => focused()?.zoomIn(),
     zoomOut: () => focused()?.zoomOut(),
     escape: () => {
+      if (state.tool === "frame" || state.tool === "shape" || state.tool === "text") {
+        dispatch({ type: "set-tool", tool: "move" });
+        return true;
+      }
       const model = focusedModel;
       if (model?.located) {
         const { located, artboards } = model;
@@ -387,8 +535,9 @@ export function Workspace({
       return true;
     },
     editText: () => {
-      if (selectedLocated === null || selectedLocated.node.type !== "text") return false;
-      requestField("content");
+      const controller = controllers.current[focusIndex];
+      if (selectedLocated === null || selectedLocated.node.type !== "text" || !controller) return false;
+      controller.editText(selectedLocated.node.id);
       return true;
     },
     nudge,
@@ -466,6 +615,9 @@ export function Workspace({
       located={located}
       onSelect={(selection) => select(focusBoard.id, selection)}
       onReveal={(selection) => focused()?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }))}
+      onMove={(nodeId, parentId, index) => onIntent(focusBoard.id, { kind: "move", nodeId, parentId, index })}
+      onRename={(nodeId, name) => renameLayer(focusBoard.id, nodeId, name)}
+      onRefuse={onRefuse}
     />
   );
   const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
@@ -530,7 +682,7 @@ export function Workspace({
               />
             </TabBar>
             <div className="flex min-h-0 flex-1">
-              <ToolStrip tool={state.tool} onTool={(tool) => dispatch({ type: "set-tool", tool })} />
+              <ToolStrip tool={state.tool} onTool={chooseTool} />
               {state.layersCollapsed ? (
                 <CollapsedStrip
                   side="left"
@@ -550,6 +702,10 @@ export function Workspace({
                       project={project}
                       board={focusBoard}
                       theme={theme}
+                      onInsert={insertComponent}
+                      insertReason={insertReason}
+                      onDragOver={dragOver}
+                      onDrop={dropOn}
                       onJump={(asset) =>
                         goTo({ key: `a:${asset.boardId}:${asset.selection.id}`, kind: "artboard", name: "", where: "", boardId: asset.boardId, selection: asset.selection })
                       }
@@ -597,6 +753,11 @@ export function Workspace({
                           }
                           onSwap={swapPanes}
                           onClose={closePane}
+                          tool={state.tool}
+                          onIntent={onIntent}
+                          onRefuse={onRefuse}
+                          onInserted={onInserted}
+                          onAddFrame={addFirstFrame}
                         />
                       </PaneSlot>
                     );

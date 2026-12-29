@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { BOARD_LIMITS } from "@atelier/schema";
 import type { Board, Node } from "@atelier/schema";
 import {
   ArtboardIcon,
@@ -16,6 +17,10 @@ import {
 } from "../components/icons.tsx";
 import { selectionFor } from "../canvas/selection.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
+import { CLICK_SLOP_PX } from "../canvas/view.ts";
+import { moveProblem } from "./gestureOps.ts";
+import { autoScrollDelta, remapOpen, ROW_HEIGHT, rowDrop, siblingMove } from "./layersDnd.ts";
+import type { RowDrop } from "./layersDnd.ts";
 import { buildRows, moveActive, pathKeys, selectedKey, typeAhead } from "./layersTree.ts";
 import type { NodeKind, TreeMove, TreeRow } from "./layersTree.ts";
 
@@ -35,9 +40,18 @@ export type LayersPanelProps = {
   onReveal?: (selection: Selection) => void;
   /** Dots for agent edits and waiting suggestions. Nothing is marked until B9. */
   marks?: LayerMarks;
+  /**
+   * Saves a move: the part goes into that frame at that place (the place counts the part itself when it is already
+   * there). Without it the panel is read-only: no dragging, no Alt+arrows.
+   */
+  onMove?: (nodeId: string, parentId: string, index: number) => Promise<boolean> | void;
+  /** Saves a new name. Without it, layers can't be renamed here. */
+  onRename?: (nodeId: string, name: string) => Promise<boolean> | void;
+  /** Says why a move can't be done. */
+  onRefuse?: (message: string) => void;
 };
 
-export const ROW_HEIGHT = 32;
+export { ROW_HEIGHT };
 const OVERSCAN = 6;
 /** Used until the real height is known (and in a window with no layout), so some rows are always drawn. */
 const FALLBACK_HEIGHT = 400;
@@ -64,7 +78,10 @@ function KindIcon({ kind, className }: { kind: NodeKind; className?: string }) {
 const domId = (treeId: string, key: string) => `${treeId}-${key.replace(/[^\w-]/g, "_")}`;
 
 /** The layers of the focused board as a real tree: filter, keys, type-ahead, and only the rows on screen are drawn. */
-export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks }: LayersPanelProps) {
+type DragView = { key: string; nodeId: string; label: string; x: number; y: number; drop: RowDrop | null; problem: string | null };
+type DragState = { row: TreeRow; startX: number; startY: number; started: boolean };
+
+export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse }: LayersPanelProps) {
   const treeId = useId();
   const boardName = board.name.trim() === "" ? "this board" : board.name;
   const [query, setQuery] = useState("");
@@ -76,6 +93,13 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
   const [viewHeight, setViewHeight] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const typed = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+  const [renaming, setRenaming] = useState<{ key: string; nodeId: string; value: string } | null>(null);
+  const renameDone = useRef(false);
+  const [drag, setDrag] = useState<DragView | null>(null);
+  const dragState = useRef<DragState | null>(null);
+  const dragCleanup = useRef<(() => void) | null>(null);
+  const pointerAt = useRef({ x: 0, y: 0 });
+  const suppressClick = useRef(false);
 
   const setOpen = useCallback(
     (update: (before: ReadonlySet<string>) => ReadonlySet<string>) =>
@@ -83,8 +107,27 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
     [board.id],
   );
 
+  // Row keys are made of child positions, so when parts move (a drag, Alt+arrows, an agent's edit) each open row is
+  // carried to where its part is now. A different board's parts are not compared.
+  const lastArtboards = useRef({ boardId: board.id, artboards });
+  useLayoutEffect(() => {
+    const before = lastArtboards.current;
+    lastArtboards.current = { boardId: board.id, artboards };
+    if (before.boardId !== board.id || before.artboards === artboards) return;
+    setOpenByBoard((all) => {
+      const now = Object.hasOwn(all, board.id) ? all[board.id] : undefined;
+      if (now === undefined) return all;
+      const next = remapOpen(before.artboards, artboards, now);
+      return next === now ? all : { ...all, [board.id]: next };
+    });
+  }, [artboards, board.id]);
+
   const built = useMemo(() => buildRows(artboards, open, query), [artboards, open, query]);
   const { rows, total } = built;
+  const filtering = query.trim() !== "";
+  const editable = onMove !== undefined;
+  const latest = useRef({ rows, board, onMove, onRefuse });
+  latest.current = { rows, board, onMove, onRefuse };
   const chosenKey = selectedKey(located);
 
   // Choosing something on the canvas opens the path to it, makes its row the active one, and scrolls to it.
@@ -130,6 +173,7 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
   }, [scrollKey, activeIndex, query]);
 
   const choose = (row: TreeRow) => {
+    if (suppressClick.current) return;
     const selection = selectionFor(artboards, row.artboardIndex, row.node);
     setActiveKey(row.key);
     onSelect(selection);
@@ -144,12 +188,57 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
       return next;
     });
 
+  const startRename = (row: TreeRow) => {
+    if (onRename === undefined) return;
+    renameDone.current = false;
+    setActiveKey(row.key);
+    setRenaming({ key: row.key, nodeId: row.node.id, value: typeof row.node.name === "string" && row.node.name !== "" ? row.node.name : row.label });
+  };
+  const finishRename = (save: boolean, byBlur = false) => {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    const current = renaming;
+    setRenaming(null);
+    // Enter and Escape give the keyboard back to the tree; leaving by clicking elsewhere leaves it where the person put it.
+    if (!byBlur) scroller.current?.focus({ preventScroll: true });
+    if (!save || current === null) return;
+    const name = current.value.trim();
+    const row = rows.find((r) => r.key === current.key);
+    if (name === "" || (row !== undefined && name === row.node.name)) return;
+    void onRename?.(current.nodeId, name);
+  };
+  /** Moves a part, saying why not when it can't go there. */
+  const requestMove = (nodeId: string, parentId: string, index: number) => {
+    const problem = moveProblem(board, nodeId, parentId);
+    if (problem !== null) {
+      onRefuse?.(problem);
+      return;
+    }
+    void onMove?.(nodeId, parentId, index);
+  };
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey) return;
     const handled = () => {
       event.preventDefault();
       event.stopPropagation(); // the workspace's keys (V, H, Space...) are not for the tree
     };
+    if (event.altKey) {
+      // Alt+Up and Alt+Down move the active part one place among its siblings.
+      if (event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown") || !editable) return;
+      handled();
+      const row = rows[activeIndex];
+      if (row === undefined) return;
+      const target = siblingMove(rows, activeIndex, board.root, event.key === "ArrowUp" ? -1 : 1);
+      if (target !== null) requestMove(row.node.id, target.parentId, target.index);
+      return;
+    }
+    if (event.key === "F2") {
+      handled();
+      const row = rows[activeIndex];
+      if (row !== undefined && onRename !== undefined) startRename(row);
+      return;
+    }
     const go = (move: TreeMove) => {
       handled();
       const step = moveActive(rows, activeIndex, move);
@@ -198,6 +287,9 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
   for (let i = first; i < last; i++) drawn.push(i);
   // The active row stays drawn even when it has scrolled away, so the tree never loses it.
   if (activeIndex >= 0 && activeIndex < rows.length && (activeIndex < first || activeIndex >= last)) drawn.push(activeIndex);
+  // So does the row being renamed: its field must not unmount while it has the keyboard.
+  const renamingIndex = renaming === null ? -1 : rows.findIndex((r) => r.key === renaming.key);
+  if (renamingIndex !== -1 && !drawn.includes(renamingIndex)) drawn.push(renamingIndex);
 
   const anyApplied = marks !== undefined && Object.values(marks).some((m) => m.applied === true);
   const anyPending = marks !== undefined && Object.values(marks).some((m) => m.pending === true);
@@ -205,6 +297,96 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
     const id = typeof node.id === "string" ? node.id : "";
     return marks !== undefined && id !== "" && Object.hasOwn(marks, id) ? marks[id] : undefined;
   };
+
+  // ---- dragging a layer ----
+  /** What the pointer means over the tree right now: the place it would go, or why it can't. */
+  const dropAt = (x: number, y: number, nodeId: string): { drop: RowDrop | null; problem: string | null } => {
+    const el = scroller.current;
+    const { rows: now, board: current } = latest.current;
+    if (el === null) return { drop: null, problem: null };
+    const rect = el.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return { drop: null, problem: null };
+    const inTree = y - rect.top + el.scrollTop;
+    const index = Math.floor(inTree / ROW_HEIGHT);
+    if (index < 0 || index >= now.length) return { drop: null, problem: null };
+    const drop = rowDrop(now, index, inTree - index * ROW_HEIGHT, current.root);
+    return { drop, problem: drop === null ? null : moveProblem(current, nodeId, drop.parentId) };
+  };
+  const endDrag = () => {
+    dragCleanup.current?.();
+    dragCleanup.current = null;
+    dragState.current = null;
+    setDrag(null);
+  };
+  const beginPress = (event: ReactPointerEvent<HTMLDivElement>, row: TreeRow) => {
+    if (!editable || filtering || renaming !== null || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (row.node === board.root || (event.target instanceof Element && event.target.closest("button, input") !== null)) return;
+    dragCleanup.current?.();
+    const state: DragState = { row, startX: event.clientX, startY: event.clientY, started: false };
+    dragState.current = state;
+    pointerAt.current = { x: event.clientX, y: event.clientY };
+    let frame = 0;
+    const view = (): DragView => {
+      const at = pointerAt.current;
+      return { key: row.key, nodeId: row.node.id, label: row.label, x: at.x, y: at.y, ...dropAt(at.x, at.y, row.node.id) };
+    };
+    const tick = () => {
+      if (!state.started) return;
+      const el = scroller.current;
+      if (el !== null) {
+        const rect = el.getBoundingClientRect();
+        const delta = autoScrollDelta(pointerAt.current.y, rect.top, rect.bottom);
+        if (delta !== 0) {
+          el.scrollTop += delta;
+          setScrollTop(el.scrollTop);
+          setDrag(view());
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    const onMovePointer = (e: PointerEvent) => {
+      pointerAt.current = { x: e.clientX, y: e.clientY };
+      if (!state.started) {
+        if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) <= CLICK_SLOP_PX) return;
+        state.started = true;
+        if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(tick);
+      }
+      setDrag(view());
+    };
+    const onUp = (e: PointerEvent) => {
+      pointerAt.current = { x: e.clientX, y: e.clientY };
+      const wasDrag = state.started;
+      const end = wasDrag ? dropAt(e.clientX, e.clientY, row.node.id) : { drop: null, problem: null };
+      endDrag();
+      if (!wasDrag) return;
+      suppressClick.current = true;
+      setTimeout(() => (suppressClick.current = false), 0);
+      if (end.problem !== null) latest.current.onRefuse?.(end.problem);
+      else if (end.drop !== null) void latest.current.onMove?.(row.node.id, end.drop.parentId, end.drop.index);
+    };
+    const cancel = () => endDrag();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      endDrag();
+    };
+    window.addEventListener("pointermove", onMovePointer);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", onKey, true);
+    dragCleanup.current = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", onMovePointer);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  };
+  // Leaving the panel mid-drag lets go of the listeners.
+  useEffect(() => () => dragCleanup.current?.(), []);
 
   const renderRow = (index: number): ReactNode => {
     const row = rows[index]!;
@@ -222,10 +404,15 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         aria-selected={selected}
         aria-label={row.label}
         onClick={() => choose(row)}
+        onPointerDown={(event) => beginPress(event, row)}
+        onDoubleClick={(event) => {
+          if (onRename === undefined || (event.target instanceof Element && event.target.closest("button, input") !== null)) return;
+          startRename(row);
+        }}
         style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT, paddingLeft: 8 + Math.min(row.depth, 24) * 16 }}
         className={`absolute right-0 left-0 box-border flex cursor-pointer items-center gap-1.5 pr-3 text-[13px] ${
           selected ? "bg-accent-soft font-semibold shadow-[inset_2px_0_0_var(--color-accent)]" : "font-normal hover:bg-ground"
-        } ${index === activeIndex ? "atelier-tree-active" : ""}`}
+        } ${index === activeIndex ? "atelier-tree-active" : ""} ${drag !== null && drag.key === row.key ? "opacity-50" : ""}`}
       >
         {row.hasChildren ? (
           <button
@@ -244,7 +431,34 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
           <span aria-hidden="true" className="w-4 shrink-0" />
         )}
         <KindIcon kind={row.kind} className={`shrink-0 ${row.kind === "component" ? "text-accent" : "text-ink-muted"}`} />
-        <span className="min-w-0 truncate whitespace-nowrap">{row.label}</span>
+        {renaming !== null && renaming.key === row.key ? (
+          <input
+            aria-label={`Rename ${row.label}`}
+            autoFocus
+            value={renaming.value}
+            maxLength={BOARD_LIMITS.nameLength}
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) => setRenaming({ ...renaming, value: event.target.value })}
+            onBlur={() => finishRename(true, true)}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              // Typing here is not for the tree (type-ahead, arrows) nor for the workspace's keys.
+              event.stopPropagation();
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                finishRename(true);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                finishRename(false);
+              }
+            }}
+            className="atelier-bare-input h-6 min-w-0 flex-1 rounded-control border border-line-control bg-surface px-1.5 text-[13px] font-normal text-ink"
+          />
+        ) : (
+          <span className="min-w-0 truncate whitespace-nowrap">{row.label}</span>
+        )}
         {mark?.applied ? <i role="img" aria-label="Edited by an agent" className="size-2 shrink-0 rounded-full" style={{ background: APPLIED }} /> : null}
         {mark?.pending ? (
           <i role="img" aria-label="Suggestion waiting" className="box-border size-2 shrink-0 rounded-full border-2" style={{ borderColor: PENDING }} />
@@ -316,8 +530,20 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         className="atelier-tree relative min-h-0 flex-1 overflow-y-auto"
       >
-        <div style={{ height: rows.length * ROW_HEIGHT, position: "relative" }}>{drawn.map(renderRow)}</div>
+        <div style={{ height: rows.length * ROW_HEIGHT, position: "relative" }}>
+          {drawn.map(renderRow)}
+          {drag !== null && drag.drop !== null ? <DropMark drop={drag.drop} blocked={drag.problem !== null} /> : null}
+        </div>
       </div>
+      {drag !== null ? (
+        <div
+          aria-hidden="true"
+          style={{ left: drag.x + 12, top: drag.y + 8 }}
+          className="pointer-events-none fixed z-50 max-w-[220px] truncate rounded-control border border-line bg-surface px-2 py-1 text-[12px] font-medium text-ink shadow-md"
+        >
+          {drag.label}
+        </div>
+      ) : null}
       {rows.length === 0 ? (
         <p className="px-4 py-3 text-[13px] text-ink-muted">
           {artboards.length === 0 ? "This board has no layers yet." : "No layer has that name."}
@@ -346,3 +572,30 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
+
+const DROP_OK = "#b84a22";
+const DROP_BLOCKED = "#B3362B";
+
+/** Where a dragged layer would land: a line along a row's edge, or a box round the frame it would go into. Red when it can't. */
+function DropMark({ drop, blocked }: { drop: RowDrop; blocked: boolean }) {
+  const color = blocked ? DROP_BLOCKED : DROP_OK;
+  const at = drop.indicator;
+  if (at.type === "into") {
+    return (
+      <div
+        data-layer-drop="into"
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 left-0 box-border rounded-control border-2"
+        style={{ top: at.row * ROW_HEIGHT, height: ROW_HEIGHT, borderColor: color }}
+      />
+    );
+  }
+  return (
+    <div
+      data-layer-drop="line"
+      aria-hidden="true"
+      className="pointer-events-none absolute right-0 h-[3px] rounded-full"
+      style={{ top: (at.row + (at.edge === "bottom" ? 1 : 0)) * ROW_HEIGHT - 1, left: 8 + Math.min(at.depth, 24) * 16, background: color }}
+    />
+  );
+}

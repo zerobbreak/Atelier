@@ -120,6 +120,15 @@ export function keyIdFor(event: KeyEventLike): KeyId | null {
     case "h":
     case "H":
       return "tool-hand";
+    case "f":
+    case "F":
+      return "tool-frame";
+    case "r":
+    case "R":
+      return "tool-shape";
+    case "t":
+    case "T":
+      return "tool-text";
     case "Escape":
       return "escape";
     default:

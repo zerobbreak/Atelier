@@ -538,9 +538,6 @@ describe("controls that don't work yet", () => {
     const strip = screen.getByRole("toolbar", { name: "Tools" });
     const disabled = within(strip).getAllByRole("button").filter((b) => b.getAttribute("aria-disabled") === "true");
     expect(disabled.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Frame (F)",
-      "Shape (R)",
-      "Text (T)",
       "Pen (P)",
       "Image (I)",
       "Comment (C)",
