@@ -541,7 +541,6 @@ describe("controls that don't work yet", () => {
       "Pen (P)",
       "Image (I)",
       "Comment (C)",
-      "Ask an agent (Shift+A)",
     ]);
     for (const button of disabled) {
       expect(button.getAttribute("title")).toMatch(/: .{8,}/);

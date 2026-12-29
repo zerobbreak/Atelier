@@ -8,6 +8,8 @@ import { readText } from "../workspace/fieldOps.ts";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
 import { CanvasBus, CanvasBusContext, findRenderedElement } from "./bus.ts";
+import { AgentLayer } from "./AgentLayer.tsx";
+import type { AgentCanvas } from "./AgentLayer.tsx";
 import { GestureOverlay } from "./GestureOverlay.tsx";
 import { HoverOutline } from "./HoverOutline.tsx";
 import { hitNode } from "./hit.ts";
@@ -81,6 +83,11 @@ type SurfaceProps = {
   onRefuse?: (message: string) => void;
   /** A part drawn with a tool was saved. */
   onInserted?: (what: InsertKind, id: string) => void;
+  /** The agent's marks over this canvas (rings, the suggestion card). */
+  agent?: AgentCanvas | null;
+  /** The sparkle in the quick bar asks an agent about the selection; `askReason` says why it can't right now. */
+  onAsk?: () => void;
+  askReason?: string;
 };
 
 const DOT = "#e4e0d5";
@@ -138,6 +145,9 @@ function Surface({
   onIntent,
   onRefuse,
   onInserted,
+  agent = null,
+  onAsk,
+  askReason,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -346,6 +356,8 @@ function Surface({
   // The controller for the toolbar and the keys. It always acts on the latest view.
   const artboardsRef = useRef(artboards);
   artboardsRef.current = artboards;
+  const reserveRef = useRef(0);
+  reserveRef.current = agent?.reserveBottom ?? 0;
   const duration = useRef(0);
   duration.current = viewDuration();
   useEffect(() => {
@@ -378,7 +390,8 @@ function Surface({
         const element = findRenderedElement(body, domId);
         if (!box || !element) return;
         const rect = element.getBoundingClientRect();
-        const delta = revealDelta({ x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height }, { w: box.width, h: box.height });
+        // The prompt bar covers the bottom of this pane (when it is there): a part comes into view above it.
+        const delta = revealDelta({ x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height }, { w: box.width, h: box.height }, 40, reserveRef.current);
         if (delta.x === 0 && delta.y === 0) return;
         setAuto(false);
         const v = getViewport();
@@ -525,7 +538,20 @@ function Surface({
           onOpenInspector={() => focusMode?.onOpenInspector()}
           previewBox={preview !== null && preview.kind === "resize" ? preview.box : null}
           onHandleDown={onIntent && !handMode ? gestures.startResize : undefined}
+          {...(onAsk ? { onAsk } : {})}
+          {...(askReason !== undefined ? { askReason } : {})}
         />
+        {agent ? (
+          <AgentLayer
+            surface={surface}
+            artboards={artboards}
+            drawn={movingArtboard !== null ? null : drawn}
+            selectedKey={located ? String(located.node.id) : null}
+            agent={agent}
+            quickBar={quick !== null}
+            hidden={preview !== null}
+          />
+        ) : null}
         {editTarget !== null ? (
           <TextEditor surface={surface} target={editTarget} dark={ctx.theme === "dark"} onCommit={commitText} onCancel={() => closeEditor()} />
         ) : null}

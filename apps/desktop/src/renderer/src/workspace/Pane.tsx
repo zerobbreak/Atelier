@@ -1,10 +1,15 @@
-import { useCallback } from "react";
+import { useCallback, useMemo, useRef } from "react";
+import type { ReactNode } from "react";
+import { artboardsOf } from "@atelier/schema";
 import type { Board, Node } from "@atelier/schema";
+import type { AgentCanvas } from "../canvas/AgentLayer.tsx";
+import { useSize } from "../canvas/useSize.ts";
 import { CanvasSurface } from "../canvas/CanvasSurface.tsx";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
 import type { InsertKind, Intent } from "../canvas/intents.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import type { RenderContext } from "../canvas/render/index.ts";
+import { isEmptyRoot, locate } from "../canvas/selection.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
 import { CloseIcon, FrameToolIcon, SwapIcon } from "../components/icons.tsx";
 import { btnPrimary } from "../components/ui.ts";
@@ -47,6 +52,13 @@ export function Pane({
   onRefuse,
   onInserted,
   onAddFrame,
+  previewBoard = null,
+  onPreviewSelect,
+  onEndPreview,
+  agent = null,
+  onAsk,
+  askReason,
+  renderOver,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -74,6 +86,20 @@ export function Pane({
   onInserted: (boardId: string, what: InsertKind, id: string) => void;
   /** The empty board's "Add a frame" button. */
   onAddFrame: (boardId: string) => void;
+  /**
+   * A suggestion being compared: the board as it would be, drawn read-only in place of this one, with a "Preview" label.
+   * Only the canvas shows it; the panels and the keys still work on the real board.
+   */
+  previewBoard?: Board | null;
+  /** Something was chosen on the preview: the workspace ends the preview and selects it if the real board has it. */
+  onPreviewSelect?: (boardId: string, selection: Selection | null) => void;
+  onEndPreview?: () => void;
+  /** The agent's marks over this canvas. */
+  agent?: AgentCanvas | null;
+  onAsk?: () => void;
+  askReason?: string;
+  /** Things drawn over the pane's bottom edge (the prompt bar), given the pane's height. */
+  renderOver?: (paneHeight: number) => ReactNode;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -85,6 +111,20 @@ export function Pane({
   const activate = useCallback(() => onActivate(index), [onActivate, index]);
   const intent = useCallback((i: Intent) => onIntent(boardId, i), [onIntent, boardId]);
   const inserted = useCallback((what: InsertKind, id: string) => onInserted(boardId, what, id), [onInserted, boardId]);
+  const previewSelect = useCallback((s: Selection | null) => onPreviewSelect?.(boardId, s), [onPreviewSelect, boardId]);
+  const noMeasure = useCallback(() => undefined, []);
+  const box = useRef<HTMLDivElement>(null);
+  const paneSize = useSize(box);
+
+  // While a suggestion is compared, this canvas draws that board (the same canvas, so the view stays) and the selection
+  // is found again in it. Nothing else changes: no edits come from it.
+  const previewing = previewBoard !== null && !isEmptyRoot(previewBoard.root);
+  const shownBoard = previewing ? previewBoard : board;
+  const shownArtboards = useMemo(() => (previewing ? artboardsOf(previewBoard) : artboards), [previewing, previewBoard, artboards]);
+  const shownLocated = useMemo(
+    () => (previewing ? locate(shownArtboards, located === null ? null : { id: located.node.id, artboardId: String(located.artboard.id), artboardIndex: located.artboardIndex }) : located),
+    [previewing, shownArtboards, located],
+  );
 
   return (
     <section
@@ -127,6 +167,7 @@ export function Pane({
           </button>
         </div>
       ) : null}
+      <div ref={box} className="relative flex min-h-0 flex-1 flex-col">
       {empty ? (
         <div className="flex flex-1 items-center justify-center bg-ground p-8">
           <div className="flex max-w-[44ch] flex-col items-center text-center">
@@ -143,12 +184,12 @@ export function Pane({
       ) : (
         <CanvasSurface
           key={board.id}
-          board={board}
-          artboards={artboards}
+          board={shownBoard}
+          artboards={shownArtboards}
           ctx={ctx}
-          located={located}
-          onSelect={select}
-          onMeasured={measured}
+          located={shownLocated}
+          onSelect={previewing ? previewSelect : select}
+          onMeasured={previewing ? noMeasure : measured}
           handMode={handMode}
           initialViewport={initialViewport}
           onViewport={viewport}
@@ -156,13 +197,33 @@ export function Pane({
           onActivate={activate}
           label={`Canvas: ${title}`}
           focusMode={focusMode}
-          holdArrows={located !== null && located.ancestors.length === 0}
-          tool={tool}
-          onIntent={intent}
-          onRefuse={onRefuse}
-          onInserted={inserted}
+          holdArrows={!previewing && located !== null && located.ancestors.length === 0}
+          tool={previewing ? "move" : tool}
+          {...(previewing ? {} : { onIntent: intent, onRefuse, onInserted: inserted })}
+          agent={agent}
+          {...(onAsk ? { onAsk } : {})}
+          {...(askReason !== undefined ? { askReason } : {})}
         />
       )}
+      {previewing ? (
+        <div
+          role="status"
+          data-testid="preview-label"
+          className="absolute top-3 left-1/2 z-30 flex h-8 max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-ink pr-1 pl-3.5 text-[12px] whitespace-nowrap text-white shadow-float"
+        >
+          <b className="font-semibold">Preview</b>
+          <span className="truncate text-line">Nothing is saved</span>
+          <button
+            type="button"
+            onClick={onEndPreview}
+            className="h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[12px] font-medium text-white hover:bg-white/15"
+          >
+            Stop (Esc)
+          </button>
+        </div>
+      ) : null}
+      {renderOver ? renderOver(paneSize?.h ?? 0) : null}
+      </div>
     </section>
   );
 }

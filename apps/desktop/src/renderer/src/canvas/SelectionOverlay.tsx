@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useViewportStore } from "@xyflow/react";
 import { ChevronRightIcon, SparkleIcon } from "../components/icons.tsx";
 import { KEY_MAP } from "../workspace/keymap.ts";
 import type { Quick } from "./inspect.ts";
 import type { Handle } from "./geometry.ts";
 import type { Drawn } from "./Outline.tsx";
+import { useSize } from "./useSize.ts";
 import { HANDLE, placeDistance, placeQuickBar, placeSizeChip, showHandles } from "./overlay.ts";
 import type { Rect, Size } from "./overlay.ts";
 
@@ -14,21 +15,6 @@ const NO_PANE: Size = { w: 100_000, h: 100_000 };
 
 /** The dark size chip, shown under the selection. */
 const sizeChip = "pointer-events-none absolute z-[5] h-5 rounded-md bg-ink px-2 text-[12px] leading-5 font-medium whitespace-nowrap text-white";
-
-function useSize(ref: React.RefObject<HTMLElement | null>): Size | null {
-  const [size, setSize] = useState<Size | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => setSize((prev) => (prev && prev.w === el.offsetWidth && prev.h === el.offsetHeight ? prev : { w: el.offsetWidth, h: el.offsetHeight }));
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-  return size;
-}
 
 /**
  * What is drawn over the canvas for the selection, in screen pixels so it keeps its size at every zoom: four
@@ -42,6 +28,8 @@ export function SelectionOverlay({
   onOpenInspector,
   previewBox = null,
   onHandleDown,
+  onAsk,
+  askReason,
 }: {
   drawn: Drawn | null;
   /** Set in focus mode (both panels collapsed): the quick bar is shown, with these facts. */
@@ -51,6 +39,10 @@ export function SelectionOverlay({
   previewBox?: { x: number; y: number; w: number; h: number } | null;
   /** A press on a handle starts a resize. Without it the handles are only drawn. */
   onHandleDown?: (handle: Handle, event: React.PointerEvent<HTMLElement>) => void;
+  /** The sparkle in the quick bar: asks an agent about the selection. Without it the button is off. */
+  onAsk?: () => void;
+  /** Why asking can't be done right now (the sparkle is then off). */
+  askReason?: string;
 }) {
   const [x, y, zoom] = useViewportStore((s) => s.transform);
   const width = useViewportStore((s) => s.width);
@@ -169,10 +161,13 @@ export function SelectionOverlay({
           {quick.radius !== null ? <span className="flex h-8 items-center px-2">Radius {quick.radius}</span> : null}
           <button
             type="button"
-            aria-disabled="true"
-            aria-label={`Ask AI about ${quick.name}`}
-            title="Asking an agent arrives with the agent update"
-            className="flex size-8 cursor-not-allowed items-center justify-center rounded-md text-white opacity-60"
+            aria-label={`Ask an agent about ${quick.name}`}
+            aria-disabled={onAsk && askReason === undefined ? undefined : "true"}
+            title={askReason ?? (onAsk ? `Ask an agent about ${quick.name} (${KEY_MAP["ask-agent"].keys})` : "Asking an agent isn't available here")}
+            onClick={() => {
+              if (onAsk && askReason === undefined) onAsk();
+            }}
+            className={`flex size-8 items-center justify-center rounded-md text-white ${onAsk && askReason === undefined ? "cursor-pointer hover:bg-white/15" : "cursor-not-allowed opacity-60"}`}
           >
             <SparkleIcon size={16} />
           </button>

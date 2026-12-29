@@ -4,6 +4,7 @@ import { ChevronDownIcon, SearchIcon } from "../components/icons.tsx";
 import { ActionMenu } from "./ActionMenu.tsx";
 import { KEY_MAP } from "./keymap.ts";
 
+const pill = "flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface px-3 text-[12px] font-medium text-ink hover:bg-ground";
 const control = "h-8 rounded-control border border-line bg-surface text-[13px] font-medium text-ink";
 
 /** One circle with the person's initial, where the design has collaborators. The account details are its tooltip. */
@@ -35,6 +36,10 @@ export function WorkspaceHeader({
   onProjects,
   onSearch,
   searchReason,
+  requestsLabel,
+  suggestionsLabel,
+  onRequests,
+  onSuggestions,
 }: {
   projectName: string;
   /** "Screens board · Cart · Editing", "Focus mode" and so on. */
@@ -45,6 +50,12 @@ export function WorkspaceHeader({
   onSearch: () => void;
   /** When the search can't be used, why. */
   searchReason?: string;
+  /** "1 request waiting": shown only when there is something to say, and it opens the request list. */
+  requestsLabel?: string | null;
+  /** "2 suggestions": shown only when there is something to say, and it opens the Suggested tab. */
+  suggestionsLabel?: string | null;
+  onRequests?: () => void;
+  onSuggestions?: () => void;
 }) {
   const search = KEY_MAP.search;
   const searchDisabled = searchReason !== undefined;
@@ -65,6 +76,18 @@ export function WorkspaceHeader({
       <span className="min-w-0 flex-1 truncate text-[13px] text-ink-muted" title={context}>
         {context}
       </span>
+      {requestsLabel ? (
+        <button type="button" onClick={onRequests} title="Show the requests you have sent" className={pill}>
+          <i aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent" />
+          <span className="truncate">{requestsLabel}</span>
+        </button>
+      ) : null}
+      {suggestionsLabel ? (
+        <button type="button" onClick={onSuggestions} title="Show the suggestions waiting for you" className={pill}>
+          <i aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: "#8A5A9E" }} />
+          <span className="truncate">{suggestionsLabel}</span>
+        </button>
+      ) : null}
       <button
         type="button"
         aria-label={`${search.label} (${search.keys})`}

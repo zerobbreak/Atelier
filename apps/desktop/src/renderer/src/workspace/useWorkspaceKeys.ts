@@ -28,6 +28,8 @@ export type KeyActions = {
   editText: () => boolean;
   /** An arrow key on a selected artboard, in px (10 with Shift). */
   nudge: (dx: number, dy: number) => boolean;
+  /** Shift+A: the prompt bar takes the keyboard. */
+  askAgent: () => boolean;
 };
 
 /**
@@ -125,6 +127,9 @@ export function useWorkspaceKeys(actions: KeyActions) {
           break;
         case "escape":
           if (!a.escape()) return;
+          break;
+        case "ask-agent":
+          if (!a.askAgent()) return;
           break;
         case "undo":
           if (!a.undo()) return;

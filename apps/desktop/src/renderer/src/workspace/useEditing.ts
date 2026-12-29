@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { artboardsOf, findNode } from "@atelier/schema";
 import type { Board, BoardKind, BoardOperation, Project } from "@atelier/schema";
-import type { EditHistory, EditResult } from "../../../shared/ipc.ts";
+import type { AgentState, EditHistory, EditResult } from "../../../shared/ipc.ts";
 import type { Selection } from "../canvas/selection.ts";
 import { userMessage } from "../lib/userMessage.ts";
 
@@ -52,6 +52,13 @@ export type Editing = {
   dismissError: () => void;
   /** Shows a plain message in the same place as a failed save (for something that was refused before anything was sent). */
   report: (message: string) => void;
+  /**
+   * Applies a suggestion the agent left (by its id). It waits its turn in the same queue as every other edit and its
+   * result is applied by the same ordering rule, so what is on screen never goes back. Resolves to whether it was applied.
+   */
+  accept: (suggestionId: string) => Promise<boolean>;
+  /** Reverts an edit from the activity list (by its id), the same way. */
+  revert: (activityId: string) => Promise<boolean>;
 };
 
 export type EditingOptions = {
@@ -65,6 +72,10 @@ export type EditingOptions = {
   onSelect: (boardId: string, selection: Selection | null) => void;
   /** A board was created: runs in the same step as the new project, so it can be opened at once. */
   onCreated?: (boardId: string) => void;
+  /** The agent state that accept or revert returned (it is newer than anything asked for before them). */
+  onAgentState?: (state: AgentState) => void;
+  /** An accept or revert was refused: ask main for the agent state again, because a suggestion may have become stale. */
+  onAgentRefused?: () => void;
 };
 
 /** The selection for a node id in a board: the first artboard that holds it. Null when it isn't there. */
@@ -79,6 +90,7 @@ export function selectionForId(board: Board, nodeId: string): Selection | null {
 
 const NO_BOARD = "That board isn't in the project any more.";
 const NO_API = "Saving isn't available right now.";
+const NO_AGENT_API = "Asking an agent isn't available right now.";
 
 export function useEditing(options: EditingOptions): Editing {
   const [history, setHistory] = useState<EditHistory>({ undo: null, redo: null });
@@ -208,6 +220,36 @@ export function useEditing(options: EditingOptions): Editing {
     [enqueue],
   );
 
+  // Accept and revert change the project, so they wait in the same queue. The agent state they return is handed on even
+  // when the project in the result was older than what is on screen: it describes the agent file, which has no order.
+  const decide = useCallback(
+    (which: "accept" | "revert", id: string) => {
+      const path = opts.current.path;
+      return enqueue(async () => {
+        try {
+          const api = window.atelier?.agent;
+          if (!api) throw new EditRefused(NO_AGENT_API);
+          const { result, agent } = await (which === "accept" ? api.accept({ projectPath: path, id }) : api.revert({ projectPath: path, id }));
+          apply(path, result);
+          opts.current.onAgentState?.(agent);
+          // A failed write of the notes file after a good save comes back as a warning: say so.
+          if (result.warnings.length > 0) {
+            const first = result.warnings[0]!.message;
+            setError(result.warnings.length === 1 ? first : `${first} (and ${result.warnings.length - 1} more notes)`);
+          }
+          return true;
+        } catch (e) {
+          fail(e);
+          opts.current.onAgentRefused?.();
+          return false;
+        }
+      });
+    },
+    [enqueue],
+  );
+  const accept = useCallback((id: string) => decide("accept", id), [decide]);
+  const revert = useCallback((id: string) => decide("revert", id), [decide]);
+
   const dismissError = useCallback(() => setError(null), []);
-  return { send, undo, redo, createBoard, history, busy: pending > 0, error, dismissError, report: setError };
+  return { send, undo, redo, createBoard, history, busy: pending > 0, error, dismissError, report: setError, accept, revert };
 }

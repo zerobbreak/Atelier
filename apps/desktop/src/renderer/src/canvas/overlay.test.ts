@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHIP_GAP, EDGE, placeDistance, placeQuickBar, placeSizeChip, revealDelta, showHandles } from "./overlay.ts";
+import { CARD_GAP, CHIP_GAP, EDGE, placeCard, placeDistance, placeQuickBar, placeSizeChip, revealDelta, showHandles } from "./overlay.ts";
 
 const pane = { w: 800, h: 600 };
 const chip = { w: 60, h: 20 };
@@ -75,5 +75,71 @@ describe("handles and reveal", () => {
 
   it("reveal aligns the top left of a part bigger than the pane", () => {
     expect(revealDelta({ x: -100, y: 50, w: 2000, h: 100 }, pane)).toEqual({ x: 140, y: 0 });
+  });
+});
+
+describe("revealDelta with the prompt bar in the way", () => {
+  it("brings a part up above the bar instead of leaving it behind it", () => {
+    // 600 high, the bar covers the bottom 140: a part at y 450..500 is "in view" without the inset, behind the bar with it.
+    expect(revealDelta({ x: 100, y: 450, w: 100, h: 50 }, pane, 40, 0)).toEqual({ x: 0, y: 0 });
+    expect(revealDelta({ x: 100, y: 450, w: 100, h: 50 }, pane, 40, 140).y).toBeLessThan(0);
+  });
+
+  it("ignores an inset that would take half the pane or more", () => {
+    expect(revealDelta({ x: 100, y: 400, w: 100, h: 50 }, pane, 40, 400)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("placeCard", () => {
+  const card = { w: 304, h: 150 };
+
+  it("goes above the selection, centred, when there is room", () => {
+    const place = placeCard({ x: 300, y: 300, w: 100, h: 40 }, card, pane);
+    expect(place.side).toBe("above");
+    expect(place.y).toBe(300 - CARD_GAP - 150);
+    expect(place.x).toBe(350 - 152);
+  });
+
+  it("flips below when there is no room above, leaving room for the size chip", () => {
+    const place = placeCard({ x: 300, y: 40, w: 100, h: 40 }, card, pane, { belowGap: 35 });
+    expect(place.side).toBe("below");
+    expect(place.y).toBe(40 + 40 + 35);
+  });
+
+  it("keeps clear of the quick bar above the selection", () => {
+    const place = placeCard({ x: 300, y: 300, w: 100, h: 40 }, card, pane, { aboveGap: 60 });
+    expect(place.y).toBe(300 - 60 - 150);
+  });
+
+  it("stays out of the room kept for the prompt bar when it can", () => {
+    // Below would put it at 460..610, over the bottom 140. Above fits, so it goes above.
+    const place = placeCard({ x: 300, y: 200, w: 100, h: 40 }, card, pane, { reserveBottom: 140 });
+    expect(place.side).toBe("above");
+  });
+
+  it("goes beside the selection when above and below do not fit", () => {
+    const place = placeCard({ x: 50, y: 150, w: 100, h: 300 }, card, { w: 800, h: 460 });
+    expect(place.side).toBe("right");
+    expect(place.x).toBe(150 + CARD_GAP);
+  });
+
+  it("stays inside the pane sideways", () => {
+    const place = placeCard({ x: 760, y: 300, w: 30, h: 30 }, card, pane);
+    expect(place.x + card.w).toBeLessThanOrEqual(pane.w - EDGE);
+    expect(place.arrowX).toBeGreaterThanOrEqual(16);
+    expect(place.arrowX).toBeLessThanOrEqual(card.w - 16);
+  });
+
+  it("goes inside a selection that fills the pane, and never leaves the pane", () => {
+    const place = placeCard({ x: -50, y: -50, w: 1000, h: 800 }, card, pane);
+    expect(place.side).toBe("inside");
+    expect(place.x).toBeGreaterThanOrEqual(EDGE);
+    expect(place.y).toBeGreaterThanOrEqual(EDGE);
+    expect(place.y + card.h).toBeLessThanOrEqual(pane.h - EDGE);
+  });
+
+  it("falls back to leaving the reserve rather than going nowhere", () => {
+    const place = placeCard({ x: 300, y: 40, w: 100, h: 500 }, card, { w: 800, h: 560 }, { reserveBottom: 140 });
+    expect(place.y + card.h).toBeLessThanOrEqual(560 - EDGE);
   });
 });

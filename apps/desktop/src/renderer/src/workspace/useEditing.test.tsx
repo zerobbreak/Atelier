@@ -1,8 +1,8 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Board, BoardOperation, Node, Project } from "@atelier/schema";
-import { installApi, makeProject } from "../test-utils.ts";
+import { applyBoardEdit, type Board, type BoardOperation, type Node, type Project } from "@atelier/schema";
+import { installApi, ipcError, makeProject } from "../test-utils.ts";
 import type { Selection } from "../canvas/selection.ts";
 import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
 import { SeqGate } from "./ordering.ts";
@@ -30,7 +30,7 @@ const project = (): Project => makeProject({ boards: [board()] });
 const refused = (message: string) => new Error(`Error invoking remote method 'projects:edit': UserFacingError: ${message}`);
 
 /** The hook with the same little app around it that the workspace has: it keeps the project and the ordering gate. */
-function setup() {
+function setup(extra: Partial<Parameters<typeof useEditing>[0]> = {}) {
   const api = installApi();
   const start = project();
   api.setProject(start);
@@ -53,6 +53,7 @@ function setup() {
       },
       onSelect: (boardId, selection) => selected.push({ boardId, selection }),
       onCreated: (id) => created.push(id),
+      ...extra,
     });
     return { editing, current };
   });
@@ -254,5 +255,109 @@ describe("selectionForId", () => {
     expect(selectionForId(board(), "leaf")).toEqual({ id: "leaf", artboardId: "one", artboardIndex: 0 });
     expect(selectionForId(board(), "two")).toEqual({ id: "two", artboardId: "two", artboardIndex: 1 });
     expect(selectionForId(board(), "ghost")).toBeNull();
+  });
+});
+
+describe("useEditing: accept and revert", () => {
+  const suggestionOn = (id: string, w: number, nodeId = "one") => ({ id, boardId: "b1", nodeId, title: "Wider", reason: "", steps: applyBoardEdit(project(), "b1", [{ op: "update", nodeId, set: { size: { w } } }]).steps });
+
+  it("accepts through the same queue: it waits for the edit before it, and the project shows both", async () => {
+    const agentStates: unknown[] = [];
+    const { api, view, sizeOf } = setup({ onAgentState: (state) => agentStates.push(state) });
+    api.seedAgent({ suggestions: [suggestionOn("s1", 350)] });
+    let release: () => void = () => undefined;
+    const real = api.edit.getMockImplementation()!;
+    api.edit.mockImplementationOnce(async (request) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return real(request);
+    });
+    let both: Promise<boolean[]> = Promise.resolve([]);
+    act(() => {
+      both = Promise.all([view.result.current.editing.send("b1", [{ op: "update", nodeId: "two", set: { size: { w: 280 } } }]), view.result.current.editing.accept("s1")]);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.agent.accept).not.toHaveBeenCalled();
+    await act(async () => {
+      release();
+      expect(await both).toEqual([true, true]);
+    });
+    expect(api.agent.accept).toHaveBeenCalledWith({ projectPath: PATH, id: "s1" });
+    expect(sizeOf("one")).toEqual({ w: 350, h: 200 });
+    expect(sizeOf("two")).toEqual({ w: 280, h: 200 });
+    expect(agentStates).toHaveLength(1);
+  });
+
+  it("hands on the agent state even when the saved project is older than the one on screen", async () => {
+    const agentStates: unknown[] = [];
+    const { api, view, sizeOf } = setup({ onAgentState: (state) => agentStates.push(state) });
+    api.seedAgent({ suggestions: [suggestionOn("s1", 350, "two")] });
+    await act(async () => {
+      await view.result.current.editing.send("b1", widthOf(310));
+    });
+    const real = api.agent.accept.getMockImplementation()!;
+    api.agent.accept.mockImplementationOnce(async (input) => {
+      const answer = await real(input);
+      return { ...answer, result: { ...answer.result, seq: 0 } }; // as if it was saved before the edit above
+    });
+    await act(async () => {
+      expect(await view.result.current.editing.accept("s1")).toBe(true);
+    });
+    expect(sizeOf("one")).toEqual({ w: 310, h: 200 }); // the older project was not drawn
+    expect(agentStates).toHaveLength(1);
+  });
+
+  it("shows why a refused accept failed, tells the caller to look again, and resolves false", async () => {
+    const refusedCalls: number[] = [];
+    const { api, view } = setup({ onAgentRefused: () => refusedCalls.push(1) });
+    api.agent.accept.mockRejectedValueOnce(ipcError("agent:accept", "UserFacingError", "That suggestion was already accepted."));
+    let ok = true;
+    await act(async () => {
+      ok = await view.result.current.editing.accept("s1");
+    });
+    expect(ok).toBe(false);
+    expect(view.result.current.editing.error).toBe("That suggestion was already accepted.");
+    expect(refusedCalls).toHaveLength(1);
+  });
+
+  it("says so when the notes file could not be written after a good save", async () => {
+    const { api, view } = setup();
+    api.seedAgent({ suggestions: [suggestionOn("s1", 350)] });
+    const real = api.agent.accept.getMockImplementation()!;
+    api.agent.accept.mockImplementationOnce(async (input) => {
+      const answer = await real(input);
+      return { ...answer, result: { ...answer.result, warnings: [{ nodeId: "", message: "The notes file could not be updated." }, { nodeId: "", message: "Another note." }] } };
+    });
+    await act(async () => {
+      await view.result.current.editing.accept("s1");
+    });
+    expect(view.result.current.editing.error).toBe("The notes file could not be updated. (and 1 more notes)");
+  });
+
+  it("reverts an agent's edit through the same path", async () => {
+    const { api, view, sizeOf } = setup();
+    api.seedAgent({ suggestions: [suggestionOn("s1", 350)] });
+    await act(async () => {
+      await view.result.current.editing.accept("s1");
+    });
+    expect(sizeOf("one")).toEqual({ w: 350, h: 200 });
+    const line = (await api.agent.state(PATH)) as { status: "ok"; activity: { id: string }[] };
+    await act(async () => {
+      expect(await view.result.current.editing.revert(line.activity[0]!.id)).toBe(true);
+    });
+    expect(api.agent.revert).toHaveBeenCalledTimes(1);
+    expect(sizeOf("one")).toEqual({ w: 300, h: 200 });
+  });
+
+  it("refuses with a plain message when the agent calls are not there", async () => {
+    const { view } = setup();
+    Reflect.deleteProperty(window, "atelier");
+    let ok = true;
+    await act(async () => {
+      ok = await view.result.current.editing.accept("s1");
+    });
+    expect(ok).toBe(false);
+    expect(view.result.current.editing.error).toBe("Asking an agent isn't available right now.");
   });
 });

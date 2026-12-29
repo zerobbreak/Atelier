@@ -147,6 +147,11 @@ export const SparkleIcon = (p: IconProps) => (
     <path d="M10 3 L11.5 8.5 L17 10 L11.5 11.5 L10 17 L8.5 11.5 L3 10 L8.5 8.5 Z" />
   </Svg>
 );
+export const SendIcon = ({ size = 16, className }: IconProps) => (
+  <Svg size={size} className={className}>
+    <path d="M10 16 V4 M5 9 L10 4 L15 9" />
+  </Svg>
+);
 export const UndoIcon = ({ size = 18, className }: IconProps) => (
   <Svg size={size} className={className}>
     <path d="M7 6 L3 10 L7 14 M3 10 H12 a4 4 0 0 1 0 8 H9" />

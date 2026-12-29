@@ -261,7 +261,7 @@ describe("the inspector", () => {
     expect(proto).toHaveAttribute("aria-disabled", "true");
     expect(proto.getAttribute("title")).toBeTruthy();
     await userEvent.setup().click(within(inspector()).getByRole("tab", { name: "Suggested" }));
-    expect(within(inspector()).getByText(/Nothing is suggested right now/)).toBeVisible();
+    expect(within(inspector()).getByText(/Nothing is waiting on this board/)).toBeVisible();
     await userEvent.setup().click(within(inspector()).getByRole("tab", { name: "Design" }));
     expect(heading()).toBeVisible();
   });
@@ -361,9 +361,11 @@ describe("the selection on the canvas", () => {
     await u.click(screen.getByRole("button", { name: /^Collapse layers panel/ }));
     await u.click(screen.getByRole("button", { name: /^Collapse inspector/ }));
     const bar = await screen.findByRole("toolbar", { name: "Quick properties: Title" });
-    const ask = within(bar).getByRole("button", { name: /^Ask AI about/ });
-    expect(ask).toHaveAttribute("aria-disabled", "true");
-    expect(ask.getAttribute("title")).toBeTruthy();
+    // The sparkle works now: it asks about this part, in the prompt bar.
+    const ask = within(bar).getByRole("button", { name: "Ask an agent about Title" });
+    expect(ask).not.toHaveAttribute("aria-disabled");
+    await u.click(ask);
+    expect(screen.getByRole("textbox", { name: "Tell the agent what to change" })).toHaveFocus();
     await u.click(within(bar).getByRole("button", { name: /^Open inspector/ }));
     expect(screen.getByRole("complementary", { name: "Inspector" })).toBeInTheDocument();
     expect(screen.queryByRole("toolbar", { name: /^Quick properties/ })).not.toBeInTheDocument();

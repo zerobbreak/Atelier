@@ -40,7 +40,20 @@ const button = "flex size-10 shrink-0 items-center justify-center rounded-contro
  * The vertical tool strip, 48px wide. Move, Frame, Shape, Text and Hand work. The others are disabled and say why. It scrolls when
  * the window is too short for all of it.
  */
-export function ToolStrip({ tool, onTool }: { tool: ToolId; onTool: (tool: ToolId) => void }) {
+export function ToolStrip({
+  tool,
+  onTool,
+  onAsk,
+  askReason,
+}: {
+  tool: ToolId;
+  onTool: (tool: ToolId) => void;
+  /** The sparkle: asks an agent about the selection (the prompt bar takes focus). */
+  onAsk?: () => void;
+  /** Why asking can't be done right now; the sparkle is then off. */
+  askReason?: string;
+}) {
+  const askOn = onAsk !== undefined && askReason === undefined;
   return (
     <div
       role="toolbar"
@@ -84,10 +97,12 @@ export function ToolStrip({ tool, onTool }: { tool: ToolId; onTool: (tool: ToolI
       <button
         type="button"
         aria-label={withKeys("ask-agent")}
-        aria-disabled="true"
-        title={`${withKeys("ask-agent")}: Asking an agent from here comes later`}
-        onClick={(event) => event.preventDefault()}
-        className={`${button} cursor-not-allowed bg-accent-soft text-accent opacity-60`}
+        aria-disabled={askOn ? undefined : "true"}
+        title={askOn ? withKeys("ask-agent") : `${withKeys("ask-agent")}: ${askReason ?? "Asking an agent isn't available here"}`}
+        onClick={() => {
+          if (askOn) onAsk();
+        }}
+        className={`${button} bg-accent-soft text-accent ${askOn ? "cursor-pointer hover:brightness-95" : "cursor-not-allowed opacity-60"}`}
       >
         <SparkleIcon />
       </button>

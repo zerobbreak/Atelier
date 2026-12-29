@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardKind, Project, Theme } from "@atelier/schema";
-import { artboardsOf, walkNodes } from "@atelier/schema";
-import type { EditResult } from "../../../shared/ipc.ts";
+import { artboardsOf, findNode, walkNodes } from "@atelier/schema";
+import type { AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
 import { Rail } from "../components/Rail.tsx";
 import { btnSecondary } from "../components/ui.ts";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
+import type { AgentCanvas } from "../canvas/AgentLayer.tsx";
 import { IssueBanner } from "../canvas/IssueBanner.tsx";
 import type { DropSpec, InsertKind, Intent, PointerSpot } from "../canvas/intents.ts";
 import type { Measured } from "../canvas/inspect.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
 import { domIdOf, isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
+import { PROMPT_BAR_RESERVE_PX } from "../canvas/view.ts";
 import type { Selection } from "../canvas/selection.ts";
 import { AllBoardsMenu } from "./AllBoardsMenu.tsx";
 import { AssetsPanel } from "./AssetsPanel.tsx";
@@ -38,7 +40,14 @@ import { artboardPlace, findInBoard, nameOps, positionOps } from "./fieldOps.ts"
 import { freshNodeId, insertProblem, pinUnplaced, planIntent } from "./gestureOps.ts";
 import { NewBoardDialog } from "./NewBoardDialog.tsx";
 import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
-import { EditRefused, useEditing } from "./useEditing.ts";
+import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
+import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
+import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
+import { SuggestedTab } from "./SuggestedTab.tsx";
+import type { PartInfo } from "./SuggestedTab.tsx";
+import { SuggestionCard } from "./SuggestionCard.tsx";
+import { useAgent } from "./useAgent.ts";
+import { useMinuteClock } from "./useClock.ts";
 
 const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
 
@@ -179,15 +188,22 @@ export function Workspace({
     [dispatch],
   );
 
+  // What the person's Claude Code left in the notes file. It asks again after every applied project change.
+  const reportRef = useRef<(message: string) => void>(() => undefined);
+  const agent = useAgent({ path, project, report: (message) => reportRef.current(message) });
   const editing = useEditing({
     path,
     project,
     onSaved: onEdited,
     onSelect: (id, selection) => select(id, selection),
     onCreated: (id) => dispatch({ type: "open-board", boardId: id }),
+    onAgentState: agent.applyState,
+    onAgentRefused: agent.refresh,
   });
   const editingRef = useRef(editing);
   editingRef.current = editing;
+  reportRef.current = editing.report;
+  const now = useMinuteClock();
 
   // After a jump to an artboard or a layer, the pane fits just that artboard, so what was found is in view. A jump to a
   // board only opens it, and the view remembered for that board stays as it was.
@@ -296,6 +312,11 @@ export function Workspace({
   }, []);
 
   const nudge = (dx: number, dy: number): boolean => {
+    // A preview is only a picture: a key that would edit ends it instead.
+    if (compareRef.current !== null) {
+      endCompare();
+      return true;
+    }
     if (selectedBoard === null || selectedLocated === null || selectedLocated.ancestors.length !== 0) return false;
     const nodeId = selectedLocated.node.id;
     const found = findInBoard(selectedBoard, nodeId);
@@ -327,6 +348,11 @@ export function Workspace({
   };
 
   const wholePart = (make: (board: Board, id: string) => ReturnType<typeof deleteOps>): boolean => {
+    // A preview is only a picture: a key that would edit ends it instead.
+    if (compareRef.current !== null) {
+      endCompare();
+      return true;
+    }
     if (selectedBoard === null || selectedLocated === null) return false;
     const id = selectedLocated.node.id;
     const boardId = selectedBoard.id;
@@ -462,12 +488,18 @@ export function Workspace({
     return value === "0" ? 0 : value === "1" ? 1 : null;
   };
   const dragOver = (spot: PointerSpot | null, spec: DropSpec) => {
+    if (compareRef.current !== null) return;
     const pane = spot === null ? null : paneAt(spot.target);
     if (dropPane.current !== null && dropPane.current !== pane) controllers.current[dropPane.current]?.previewDrop(null, spec);
     dropPane.current = pane;
     if (pane !== null && spot !== null) controllers.current[pane]?.previewDrop(spot, spec);
   };
   const dropOn = (spot: PointerSpot, spec: DropSpec) => {
+    if (compareRef.current !== null) {
+      endCompare();
+      editing.report("The preview ended. Drop the component again.");
+      return;
+    }
     const pane = paneAt(spot.target);
     if (pane === null) return; // let go over a panel: nothing to say
     const controller = controllers.current[pane];
@@ -481,16 +513,150 @@ export function Workspace({
 
   const doUndo = (): boolean => {
     if (editing.history.undo === null && !editing.busy) return false;
+    endCompare();
     flushNudge();
     void editing.undo();
     return true;
   };
   const doRedo = (): boolean => {
     if (editing.history.redo === null && !editing.busy) return false;
+    endCompare();
     flushNudge();
     void editing.redo();
     return true;
   };
+
+  // ---- the agent: requests, suggestions, the prompt bar ----
+  // Only what is in atelier.agent.json: the app can't start Claude or see whether it runs.
+  const pending = useMemo(() => pendingSuggestions(agent.state, project), [agent.state, project]);
+  const counts = useMemo(() => headerCounts(agent.state, project), [agent.state, project]);
+  const agentBroken = agent.state !== null && agent.state.status === "broken" ? agent.state.message : null;
+  const agentBoard = (focusedModel ?? model0)?.board ?? null;
+  const agentLocated = focusedModel?.located ?? null;
+
+  // The text and the scope live here, not in the bar, so they survive the bar moving to the other pane.
+  const [draft, setDraft] = useState("");
+  const [removedFor, setRemovedFor] = useState<string | null>(null);
+  const [focusBar, setFocusBar] = useState(0);
+  const [listToken, setListToken] = useState(0);
+  const scopeKey = agentBoard !== null && agentLocated !== null ? `${agentBoard.id}\u0000${agentLocated.node.id}` : null;
+  const scopeSelected = agentLocated !== null && scopeKey !== removedFor;
+
+  /** Sparkle (tool strip or quick bar) and Shift+A: the bar takes the keyboard, about what is selected now. */
+  const askAgent = (): boolean => {
+    if (agentBroken !== null) {
+      editing.report("The file that holds requests can't be used. Start a new one in the bar at the bottom first.");
+      return true;
+    }
+    setRemovedFor(null);
+    setFocusBar((n) => n + 1);
+    return true;
+  };
+  const askReason = agentBroken !== null ? "The file that holds requests can't be used. Start a new one in the bar at the bottom." : undefined;
+  const sendRequest = (text: string): Promise<string | null> =>
+    agentBoard === null
+      ? Promise.resolve("There is no board to ask about.")
+      : agent.ask({ boardId: agentBoard.id, nodeId: scopeSelected && agentLocated !== null ? agentLocated.node.id : null, text });
+
+  // Compare: the board as it would be, read only, on the canvas. Any edit, selection change or Escape ends it.
+  const [compare, setCompare] = useState<{ id: string; boardId: string; board: Board } | null>(null);
+  const epoch = useRef(0);
+  const endCompare = useCallback(() => {
+    epoch.current += 1;
+    setCompare(null);
+  }, []);
+  const compareRef = useRef(compare);
+  compareRef.current = compare;
+  useEffect(() => {
+    epoch.current += 1;
+    setCompare(null);
+  }, [project, selection0, selection1, focusedId, state.tool, editing.busy]);
+  // A suggestion that is gone (accepted or dismissed from somewhere else) can't stay on show.
+  useEffect(() => {
+    if (compare !== null && !pending.some((s) => s.id === compare.id)) endCompare();
+  }, [compare, pending, endCompare]);
+  const startCompare = async (s: AgentSuggestionInfo) => {
+    if (compareRef.current?.id === s.id) return endCompare();
+    const mine = ++epoch.current;
+    const result = await agent.preview(s.id);
+    if (epoch.current !== mine) return; // the selection or the project moved on while it was being made
+    if (typeof result === "string") return editing.report(result);
+    setCompare({ id: s.id, boardId: s.boardId, board: result });
+  };
+  // Something chosen on the preview: it ends, and the part is selected only if the real board has it.
+  const onPreviewSelect = useCallback(
+    (id: string, selection: Selection | null) => {
+      endCompare();
+      const board = boardsRef.current.get(id);
+      if (selection === null || board === undefined) return select(id, null);
+      if (locate(artboardsOf(board), selection) !== null) select(id, selection);
+    },
+    [endCompare, select],
+  );
+
+  // Which of several suggestions on one part the card shows.
+  const [cardAt, setCardAt] = useState<{ key: string; index: number } | null>(null);
+
+  // Accept and dismiss. A second press while one is on its way does nothing.
+  const [deciding, setDeciding] = useState<ReadonlySet<string>>(() => new Set());
+  const inFlight = useRef(new Set<string>());
+  const decide = async (id: string, run: () => Promise<unknown>) => {
+    if (inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setDeciding(new Set(inFlight.current));
+    try {
+      await run();
+    } finally {
+      inFlight.current.delete(id);
+      setDeciding(new Set(inFlight.current));
+    }
+  };
+  const acceptSuggestion = (s: AgentSuggestionInfo) => {
+    flushRef.current();
+    endCompare();
+    return decide(s.id, () => editingRef.current.accept(s.id));
+  };
+  const dismissSuggestion = (s: AgentSuggestionInfo) => {
+    endCompare();
+    return decide(s.id, () => agent.dismiss(s.id));
+  };
+
+  /** Selects the part a suggestion is about and brings it into view (above the prompt bar). */
+  const showPart = (boardId: string, nodeId: string) => {
+    const board = boardsById.get(boardId);
+    const selection = board === undefined ? null : selectionForId(board, nodeId);
+    if (selection === null) return editing.report("That part isn't on the board any more.");
+    endCompare();
+    select(boardId, selection);
+    const at = visibleRef.current.indexOf(boardId);
+    controllers.current[at === -1 ? focusIndex : at]?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }));
+  };
+  const showRequests = () => setListToken((n) => n + 1);
+  const showSuggestions = () => {
+    const target = boardWithSuggestions(project, pending, agentBoard?.id ?? "");
+    if (target === null) return;
+    if (target !== agentBoard?.id) dispatch({ type: "open-board", boardId: target });
+    if (state.inspectorCollapsed) dispatch({ type: "toggle-inspector" });
+    setInspectorTab("suggested");
+  };
+
+  // What is selected is told to main, for the person's Claude Code to read. Keyed on ids, and cleared on the way out.
+  const reportedBoard = agentBoard?.id ?? null;
+  const reportedArtboard = agentLocated !== null ? String(agentLocated.artboard.id) : null;
+  const reportedNode = agentLocated !== null && agentLocated.ancestors.length > 0 ? agentLocated.node.id : null;
+  useEffect(() => {
+    const api = window.atelier?.agent;
+    if (!api) return;
+    const input = reportedBoard === null ? { projectPath: path, boardId: null } : { projectPath: path, boardId: reportedBoard, artboardId: reportedArtboard, nodeId: reportedNode };
+    void Promise.resolve(api.setSelection(input)).catch(() => undefined);
+  }, [path, reportedBoard, reportedArtboard, reportedNode]);
+  useEffect(
+    () => () => {
+      const api = window.atelier?.agent;
+      if (api) void Promise.resolve(api.setSelection({ projectPath: path, boardId: null })).catch(() => undefined);
+    },
+    [path],
+  );
 
   useWorkspaceKeys({
     tool: chooseTool,
@@ -507,6 +673,10 @@ export function Workspace({
     zoomIn: () => focused()?.zoomIn(),
     zoomOut: () => focused()?.zoomOut(),
     escape: () => {
+      if (compareRef.current !== null) {
+        endCompare();
+        return true;
+      }
       if (state.tool === "frame" || state.tool === "shape" || state.tool === "text") {
         dispatch({ type: "set-tool", tool: "move" });
         return true;
@@ -535,12 +705,17 @@ export function Workspace({
       return true;
     },
     editText: () => {
+      if (compareRef.current !== null) {
+        endCompare();
+        return true;
+      }
       const controller = controllers.current[focusIndex];
       if (selectedLocated === null || selectedLocated.node.type !== "text" || !controller) return false;
       controller.editText(selectedLocated.node.id);
       return true;
     },
     nudge,
+    askAgent,
   });
 
   const tabs = useMemo<BoardTab[]>(
@@ -608,6 +783,100 @@ export function Workspace({
   const zoomPercent = zooms[focusIndex];
   const handMode = state.tool === "hand" || spaceHeld;
 
+  // ---- what the agent parts show for this board ----
+  const boardPending = onBoard(pending, focusBoard.id);
+  const marks = layerMarks(boardPending);
+  const partOf = (nodeId: string): PartInfo => {
+    const found = selectionForId(focusBoard, nodeId);
+    if (found !== null) {
+      const node = findNode(focusedModel?.artboards[found.artboardIndex] ?? focusBoard.root, nodeId)?.node;
+      return { kind: "part", name: node ? labelFor(node) : nodeId };
+    }
+    return nodeId === focusBoard.root.id ? { kind: "board" } : { kind: "gone" };
+  };
+  const others = project.boards
+    .filter((b) => b.id !== focusBoard.id)
+    .map((b) => ({ id: b.id, name: boardTitle(b), count: onBoard(pending, b.id).length }))
+    .filter((o) => o.count > 0);
+  const suggested = {
+    count: boardPending.length,
+    content:
+      agentBroken !== null ? (
+        <p className="p-4 text-[13px] leading-5 text-ink-muted">
+          The file that holds requests and suggestions can't be used, so there is nothing to show here. Start a new one in the bar at the bottom of the board.
+        </p>
+      ) : (
+        <SuggestedTab
+          groups={groupByPart(boardPending)}
+          partOf={partOf}
+          others={others}
+          now={now}
+          comparingId={compare?.id ?? null}
+          deciding={deciding}
+          onShow={(s) => showPart(s.boardId, s.nodeId)}
+          onAccept={(s) => void acceptSuggestion(s)}
+          onDismiss={(s) => void dismissSuggestion(s)}
+          onCompare={(s) => void startCompare(s)}
+          onOpenBoard={(id) => dispatch({ type: "open-board", boardId: id })}
+        />
+      ),
+  };
+  /** The rings and the card over one pane's canvas. The ring of the selected part gives way to the card. */
+  const canvasFor = (index: PaneIndex, model: PaneModel): AgentCanvas => {
+    const here = onBoard(pending, model.board.id);
+    const selectedId = model.located === null ? null : model.located.node.id;
+    const seen = new Set<string>();
+    const markers: AgentCanvas["markers"] = [];
+    for (const s of here) {
+      if (s.nodeId === selectedId || seen.has(s.nodeId)) continue;
+      seen.add(s.nodeId);
+      const node = model.artboards.map((a) => findNode(a, s.nodeId)).find((f) => f !== null)?.node;
+      if (node) markers.push({ nodeId: s.nodeId, label: labelFor(node) });
+    }
+    const mine = selectedId === null ? [] : onPart(here, selectedId);
+    const key = `${model.board.id}\u0000${selectedId ?? ""}`;
+    return {
+      markers,
+      onMarker: (nodeId) => showPart(model.board.id, nodeId),
+      reserveBottom: index === focusIndex ? PROMPT_BAR_RESERVE_PX : 0,
+      card:
+        mine.length === 0 ? null : (
+          <SuggestionCard
+            suggestions={mine}
+            index={cardAt !== null && cardAt.key === key ? cardAt.index : 0}
+            onIndex={(i) => setCardAt({ key, index: i })}
+            comparingId={compare?.id ?? null}
+            deciding={deciding}
+            onCompare={(s) => void startCompare(s)}
+            onAccept={(s) => void acceptSuggestion(s)}
+            onDismiss={(s) => void dismissSuggestion(s)}
+          />
+        ),
+    };
+  };
+  const promptBar = (paneHeight: number) =>
+    agentBroken !== null ? (
+      <BrokenAgentNotice message={agentBroken} onReset={() => void agent.reset()} />
+    ) : (
+      <PromptBar
+        scope={scopeSelected && agentLocated !== null ? { kind: "selection", name: labelFor(agentLocated.node) } : { kind: "board", name: boardTitle(focusBoard) }}
+        onRemoveScope={scopeSelected ? () => setRemovedFor(scopeKey) : null}
+        draft={draft}
+        onDraft={setDraft}
+        chips={starterChips(scopeSelected && agentLocated !== null ? agentLocated.node : null, agentLocated !== null && agentLocated.ancestors.length === 0)}
+        paneHeight={paneHeight}
+        onSend={sendRequest}
+        onLeave={() => focused()?.focus()}
+        focusToken={focusBar}
+        requests={agent.requests}
+        now={now}
+        showHint={agent.requests.length > 0 && !anyPickedUp(agent.state !== null && agent.state.status === "ok" ? agent.state.requests : [])}
+        onCancel={(id) => void agent.cancel(id)}
+        onClear={agent.clearFinished}
+        listToken={listToken}
+      />
+    );
+
   const layers = (
     <LayersPanel
       board={focusBoard}
@@ -618,6 +887,7 @@ export function Workspace({
       onMove={(nodeId, parentId, index) => onIntent(focusBoard.id, { kind: "move", nodeId, parentId, index })}
       onRename={(nodeId, name) => renameLayer(focusBoard.id, nodeId, name)}
       onRefuse={onRefuse}
+      marks={marks}
     />
   );
   const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
@@ -633,6 +903,10 @@ export function Workspace({
           onHome={onBack}
           onProjects={onSwitch}
           onSearch={() => setSearchOpen(true)}
+          requestsLabel={requestsLabel(counts)}
+          suggestionsLabel={suggestionsLabel(counts)}
+          onRequests={showRequests}
+          onSuggestions={showSuggestions}
         />
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -682,7 +956,7 @@ export function Workspace({
               />
             </TabBar>
             <div className="flex min-h-0 flex-1">
-              <ToolStrip tool={state.tool} onTool={chooseTool} />
+              <ToolStrip tool={state.tool} onTool={chooseTool} onAsk={askAgent} {...(askReason !== undefined ? { askReason } : {})} />
               {state.layersCollapsed ? (
                 <CollapsedStrip
                   side="left"
@@ -758,11 +1032,17 @@ export function Workspace({
                           onRefuse={onRefuse}
                           onInserted={onInserted}
                           onAddFrame={addFirstFrame}
+                          previewBoard={compare !== null && compare.boardId === model.board.id ? compare.board : null}
+                          onPreviewSelect={onPreviewSelect}
+                          onEndPreview={endCompare}
+                          agent={canvasFor(index, model)}
+                          onAsk={askAgent}
+                          {...(askReason !== undefined ? { askReason } : {})}
+                          {...(focusIndex === index ? { renderOver: promptBar } : {})}
                         />
                       </PaneSlot>
                     );
                   })}
-                  {/* The prompt bar goes here (64px high, bottom centre). Fit keeps 140px free for it. */}
                   {both && !state.hintDismissed ? (
                     <div
                       role="status"
@@ -796,7 +1076,7 @@ export function Workspace({
               onExpand={() => dispatch({ type: "toggle-inspector" })}
             />
           ) : (
-            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })} tab={inspectorTab} onTab={setInspectorTab}>
+            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })} tab={inspectorTab} onTab={setInspectorTab} suggested={suggested}>
               <InspectorPanel
                 board={focusBoard}
                 artboards={focusedModel?.artboards ?? []}

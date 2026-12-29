@@ -65,13 +65,59 @@ export const showHandles = (box: Rect): boolean => Math.min(box.w, box.h) >= MIN
 
 /**
  * How far to move the view (screen px) so a part that is partly or wholly off screen comes into view.
- * Nothing moves when it is already fully in view, and the zoom is never touched.
+ * Nothing moves when it is already fully in view, and the zoom is never touched. `bottomInset` is room at the
+ * bottom that something else covers (the prompt bar): a part must come into view above it.
  */
-export function revealDelta(rect: Rect, pane: Size, margin = 40): Spot {
+export function revealDelta(rect: Rect, pane: Size, margin = 40, bottomInset = 0): Spot {
   const axis = (start: number, size: number, extent: number): number => {
     if (start >= 0 && start + size <= extent) return 0;
     if (size + 2 * margin > extent || start < margin) return margin - start;
     return extent - margin - (start + size);
   };
-  return { x: axis(rect.x, rect.w, pane.w), y: axis(rect.y, rect.h, pane.h) };
+  const inset = bottomInset > 0 && bottomInset < pane.h / 2 ? bottomInset : 0;
+  const y = axis(rect.y, rect.h, pane.h - inset);
+  return { x: axis(rect.x, rect.w, pane.w), y };
+}
+
+/** Where the suggestion card goes, and where its pointer points. `side` is the side of the selection the card is on. */
+export type CardPlace = { x: number; y: number; side: "above" | "below" | "right" | "left" | "inside"; arrowX: number };
+export const CARD_GAP = 12;
+
+/**
+ * The suggestion card sits above the selection, else below, else beside it, else inside it. It stays inside the pane
+ * (EDGE from each side) and out of `reserveBottom` (the prompt bar's room) when it can. `aboveGap` and `belowGap` say
+ * how much the selection's own chips take (the quick bar above it, the size chip below it). With no good place the
+ * card still stays inside the pane: it then covers part of the selection, which is better than being cut off.
+ */
+export function placeCard(
+  box: Rect,
+  card: Size,
+  pane: Size,
+  options: { reserveBottom?: number; aboveGap?: number; belowGap?: number } = {},
+): CardPlace {
+  const { reserveBottom = 0, aboveGap = CARD_GAP, belowGap = CARD_GAP } = options;
+  const clampX = (x: number) => clamp(x, EDGE, pane.w - card.w - EDGE);
+  const clampY = (y: number) => clamp(y, EDGE, pane.h - card.h - EDGE);
+  const centredX = clampX(box.x + box.w / 2 - card.w / 2);
+  const centredY = clampY(box.y + box.h / 2 - card.h / 2);
+  const make = (side: CardPlace["side"], x: number, y: number): CardPlace => ({
+    side,
+    x,
+    y,
+    arrowX: clamp(box.x + box.w / 2 - x, 16, Math.max(16, card.w - 16)),
+  });
+  const candidates: CardPlace[] = [
+    make("above", centredX, box.y - aboveGap - card.h),
+    make("below", centredX, box.y + box.h + belowGap),
+    make("right", box.x + box.w + CARD_GAP, centredY),
+    make("left", box.x - CARD_GAP - card.w, centredY),
+  ];
+  const inside = (c: CardPlace, bottom: number) =>
+    c.x >= EDGE && c.y >= EDGE && c.x + card.w <= pane.w - EDGE && c.y + card.h <= pane.h - bottom - EDGE;
+  const roomy = candidates.find((c) => inside(c, reserveBottom));
+  if (roomy) return roomy;
+  const any = candidates.find((c) => inside(c, 0));
+  if (any) return any;
+  // Nowhere clear: inside the visible part of the selection, near its top.
+  return make("inside", clampX(Math.max(box.x, 0) + CARD_GAP), clampY(Math.max(box.y, 0) + CARD_GAP));
 }
