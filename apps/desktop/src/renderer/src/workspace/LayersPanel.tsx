@@ -25,7 +25,15 @@ import { buildRows, moveActive, pathKeys, selectedKey, typeAhead } from "./layer
 import type { NodeKind, TreeMove, TreeRow } from "./layersTree.ts";
 
 /** Which layers an agent edited (`applied`) or has a suggestion waiting for (`pending`), by node id. Empty until agents arrive. */
-export type LayerMarks = Record<string, { applied?: boolean; pending?: boolean }>;
+export type LayerMarks = Record<
+  string,
+  {
+    applied?: boolean;
+    pending?: boolean;
+    /** The agent that changed it last, named by its dot. */
+    appliedBy?: string;
+  }
+>;
 
 /**
  * What the Layers slot receives. `artboards` and `located` are for the focused pane's board; `onSelect(null)`
@@ -291,12 +299,14 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
   const renamingIndex = renaming === null ? -1 : rows.findIndex((r) => r.key === renaming.key);
   if (renamingIndex !== -1 && !drawn.includes(renamingIndex)) drawn.push(renamingIndex);
 
-  const anyApplied = marks !== undefined && Object.values(marks).some((m) => m.applied === true);
-  const anyPending = marks !== undefined && Object.values(marks).some((m) => m.pending === true);
   const markOf = (node: Node) => {
     const id = typeof node.id === "string" ? node.id : "";
     return marks !== undefined && id !== "" && Object.hasOwn(marks, id) ? marks[id] : undefined;
   };
+  // A legend line shows only while its mark is in the list: parts that are gone, or folded away, don't count.
+  // (Looked up in `rows`, not in what is drawn: the legend changes the tree's height, so that could flicker.)
+  const anyApplied = marks !== undefined && rows.some((r) => markOf(r.node)?.applied === true);
+  const anyPending = marks !== undefined && rows.some((r) => markOf(r.node)?.pending === true);
 
   // ---- dragging a layer ----
   /** What the pointer means over the tree right now: the place it would go, or why it can't. */
@@ -459,7 +469,13 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         ) : (
           <span className="min-w-0 truncate whitespace-nowrap">{row.label}</span>
         )}
-        {mark?.applied ? <i role="img" aria-label="Edited by an agent" className="size-2 shrink-0 rounded-full" style={{ background: APPLIED }} /> : null}
+        {mark?.applied ? <i
+            role="img"
+            aria-label={mark.appliedBy ? `Edited by ${mark.appliedBy}` : "Edited by an agent"}
+            title={mark.appliedBy ? `Edited by ${mark.appliedBy}` : "Edited by an agent"}
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: APPLIED }}
+          /> : null}
         {mark?.pending ? (
           <i role="img" aria-label="Suggestion waiting" className="box-border size-2 shrink-0 rounded-full border-2" style={{ borderColor: PENDING }} />
         ) : null}

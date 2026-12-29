@@ -111,7 +111,7 @@ export function PromptBar({
       className="pointer-events-none absolute inset-x-0 bottom-[18px] z-30 flex flex-col items-center gap-2 px-4"
     >
       <div className="pointer-events-auto flex w-[min(680px,100%)] flex-col gap-2">
-        <RequestList requests={requests} now={now} showHint={showHint} onCancel={onCancel} onClear={onClear} focusToken={listToken} />
+        <RequestList requests={requests} now={now} showHint={showHint} onCancel={onCancel} onClear={onClear} focusToken={listToken} paneHeight={paneHeight} />
         {showChips ? (
           <div className="flex min-w-0 items-center gap-2 overflow-hidden">
             {chips.map((c) => (

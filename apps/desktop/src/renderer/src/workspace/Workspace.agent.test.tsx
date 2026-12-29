@@ -111,6 +111,7 @@ describe("the header counts", () => {
 
 describe("the prompt bar", () => {
   it("sends on Enter, keeps the request in a list with how to start it, and Cancel withdraws it", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(760); // a tall pane: the list starts open
     const { api } = mount();
     const u = userEvent.setup();
     await u.type(field(), "Make the heading bolder{Enter}");

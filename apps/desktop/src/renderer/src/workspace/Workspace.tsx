@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardKind, Project, Theme } from "@atelier/schema";
 import { artboardsOf, findNode, walkNodes } from "@atelier/schema";
-import type { AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
+import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
 import { Rail } from "../components/Rail.tsx";
@@ -48,6 +48,12 @@ import type { PartInfo } from "./SuggestedTab.tsx";
 import { SuggestionCard } from "./SuggestionCard.tsx";
 import { useAgent } from "./useAgent.ts";
 import { useMinuteClock } from "./useClock.ts";
+import { activityOf, agentPartKeys, appliedMarks, editsOnPart, emptySeen, loadSeen, saveSeen, seenKey } from "./activityView.ts";
+import type { SeenAt } from "./activityView.ts";
+import { AppliedNotice } from "./AppliedNotice.tsx";
+import { HistoryWindow } from "./HistoryWindow.tsx";
+import { RecentEdits } from "./RecentEdits.tsx";
+import { useAppliedNotices } from "./useAppliedNotices.ts";
 
 const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
 
@@ -533,6 +539,31 @@ export function Workspace({
   const agentBroken = agent.state !== null && agent.state.status === "broken" ? agent.state.message : null;
   const agentBoard = (focusedModel ?? model0)?.board ?? null;
   const agentLocated = focusedModel?.located ?? null;
+  const activity = useMemo(() => activityOf(agent.state), [agent.state]);
+  const notices = useAppliedNotices(agent.state);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (board0 === undefined) setHistoryOpen(false);
+  }, [board0]);
+
+  // When the person last selected each part an agent changed (kept on this computer): with the age of the edit, it
+  // decides when the blue dot goes. Only parts that have an agent edit are remembered.
+  const seen = useRef<SeenAt>(emptySeen());
+  const seenFor = useRef<string | null>(null);
+  if (seenFor.current !== project.id) {
+    seenFor.current = project.id;
+    seen.current = loadSeen(project.id);
+  }
+  const [seenVersion, setSeenVersion] = useState(0);
+  const seenSelectedKey = agentBoard !== null && agentLocated !== null ? seenKey(agentBoard.id, agentLocated.node.id) : null;
+  const selectedHasEdit = seenSelectedKey !== null && agentPartKeys(activity).has(seenSelectedKey);
+  useEffect(() => {
+    if (seenSelectedKey === null || !selectedHasEdit) return;
+    seen.current[seenSelectedKey] = Date.now();
+    saveSeen(project.id, seen.current, agentPartKeys(activity));
+    setSeenVersion((v) => v + 1);
+    // Looking at a part is the event: the list is read when it happens, not depended on.
+  }, [seenSelectedKey, selectedHasEdit]);
 
   // The text and the scope live here, not in the bar, so they survive the bar moving to the other pane.
   const [draft, setDraft] = useState("");
@@ -620,6 +651,15 @@ export function Workspace({
     endCompare();
     return decide(s.id, () => agent.dismiss(s.id));
   };
+  // Revert an edit from the activity list (the inspector, the notice or History). Same queue as every edit. A refusal
+  // (the part changed since, or it was too large to keep) is said by the same message as a refused save.
+  const reverting = useMemo(() => new Set([...deciding].filter((k) => k.startsWith("revert:")).map((k) => k.slice("revert:".length))), [deciding]);
+  const revertEdit = (id: string) => {
+    flushRef.current();
+    endCompare();
+    editing.dismissError(); // an older message must not pass for this revert's answer
+    return decide(`revert:${id}`, () => editingRef.current.revert(id));
+  };
 
   /** Selects the part a suggestion is about and brings it into view (above the prompt bar). */
   const showPart = (boardId: string, nodeId: string) => {
@@ -630,6 +670,24 @@ export function Workspace({
     select(boardId, selection);
     const at = visibleRef.current.indexOf(boardId);
     controllers.current[at === -1 ? focusIndex : at]?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }));
+  };
+  /** Goes to a part of any board: opens the board, selects the part and fits its artboard. With no part, just the board. */
+  const goToPart = (boardId: string, nodeId: string | null) => {
+    const board = boardsById.get(boardId);
+    if (board === undefined) return editing.report("That board isn't in the project any more.");
+    endCompare();
+    const selection = nodeId === null ? null : selectionForId(board, nodeId);
+    if (nodeId !== null && selection === null) {
+      dispatch({ type: "open-board", boardId });
+      return editing.report("That part isn't on the board any more.");
+    }
+    goTo({ key: `h:${boardId}:${nodeId ?? ""}`, kind: selection === null ? "board" : "layer", name: "", where: "", boardId, selection });
+  };
+  /** The part an activity line is about that is still on its board, else the board. */
+  const showActivity = (entry: AgentActivityInfo) => {
+    const board = boardsById.get(entry.boardId);
+    const there = board === undefined ? undefined : entry.nodeIds.find((id) => id !== board.root.id && selectionForId(board, id) !== null);
+    goToPart(entry.boardId, there ?? null);
   };
   const showRequests = () => setListToken((n) => n + 1);
   const showSuggestions = () => {
@@ -750,6 +808,7 @@ export function Workspace({
             onProjects={onSwitch}
             onSearch={() => undefined}
             searchReason="There is no board to search"
+            historyReason="Open a board to see the history"
           />
           {issue !== null ? <IssueBanner message={issue} className="mx-8 mt-2" /> : null}
           <div className="flex flex-1 items-center justify-center p-8">
@@ -785,7 +844,16 @@ export function Workspace({
 
   // ---- what the agent parts show for this board ----
   const boardPending = onBoard(pending, focusBoard.id);
-  const marks = layerMarks(boardPending);
+  const appliedHere = appliedMarks(activity, focusBoard.id, now, seen.current);
+  const marks = layerMarks(boardPending, appliedHere);
+  void seenVersion; // a look at a part (re)draws the dots: the rule reads `seen`, which lives in a ref
+  const historyReason =
+    agentBroken !== null
+      ? "The notes file can't be used, so there is no history to show. Start a new one in the bar at the bottom of the board."
+      : agent.state === null
+        ? "The history is still loading"
+        : undefined;
+  const recent = located === null ? [] : editsOnPart(agent.state, focusBoard.id, located.node.id);
   const partOf = (nodeId: string): PartInfo => {
     const found = selectionForId(focusBoard, nodeId);
     if (found !== null) {
@@ -870,7 +938,7 @@ export function Workspace({
         focusToken={focusBar}
         requests={agent.requests}
         now={now}
-        showHint={agent.requests.length > 0 && !anyPickedUp(agent.state !== null && agent.state.status === "ok" ? agent.state.requests : [])}
+        showHint={agent.requests.some((r) => r.status === "queued") && !anyPickedUp(agent.state !== null && agent.state.status === "ok" ? agent.state.requests : [])}
         onCancel={(id) => void agent.cancel(id)}
         onClear={agent.clearFinished}
         listToken={listToken}
@@ -907,6 +975,8 @@ export function Workspace({
           suggestionsLabel={suggestionsLabel(counts)}
           onRequests={showRequests}
           onSuggestions={showSuggestions}
+          onHistory={() => setHistoryOpen(true)}
+          {...(historyReason !== undefined ? { historyReason } : {})}
         />
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -1001,6 +1071,8 @@ export function Workspace({
                   saving={editing.busy}
                   onUndo={() => void doUndo()}
                   onRedo={() => void doRedo()}
+                  pendingCount={boardPending.length}
+                  onPending={showSuggestions}
                 />
                 <div ref={panesBox} className="atelier-thin-scrollbar relative flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
                   {[model0, split ? model1 : null].map((model, i) => {
@@ -1043,6 +1115,17 @@ export function Workspace({
                       </PaneSlot>
                     );
                   })}
+                  <AppliedNotice
+                    entries={notices.entries}
+                    now={now}
+                    reverting={reverting}
+                    onShow={showActivity}
+                    onRevert={(id) => void revertEdit(id)}
+                    onHistory={() => setHistoryOpen(true)}
+                    onDismiss={() => notices.dismiss()}
+                    split={split}
+                    hasBoard={(id) => boardsById.has(id)}
+                  />
                   {both && !state.hintDismissed ? (
                     <div
                       role="status"
@@ -1091,12 +1174,33 @@ export function Workspace({
                 canUndo={editing.history.undo !== null}
                 focusRequest={focusRequest}
                 onFocusRequestHandled={() => setFocusRequest(null)}
+                recentEdits={
+                  located === null || recent.length === 0 ? null : (
+                    <RecentEdits key={`${focusBoard.id}\u0000${located.node.id}`} items={recent} now={now} reverting={reverting} onRevert={(id) => void revertEdit(id)} />
+                  )
+                }
               />
             </InspectorFrame>
           )}
         </div>
       </div>
       {searchOpen ? <QuickJump project={project} onGo={goTo} onClose={() => setSearchOpen(false)} /> : null}
+      {historyOpen ? (
+        <HistoryWindow
+          state={agent.state}
+          project={project}
+          now={now}
+          reverting={reverting}
+          problem={editing.error}
+          onDismissProblem={editing.dismissError}
+          onRevert={(id) => revertEdit(id)}
+          onGoTo={(entry, nodeId) => {
+            setHistoryOpen(false);
+            goToPart(entry.boardId, nodeId);
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      ) : null}
       {newBoard !== null ? (
         <NewBoardDialog
           initialKind={newBoard}

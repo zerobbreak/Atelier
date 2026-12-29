@@ -26,7 +26,7 @@ function AccountCircle({ account }: { account: Account }) {
 
 /**
  * The workspace's top bar, 48px: the project (a menu back to Project home or the project list), where you are,
- * the search box, History (disabled until editing exists) and the account.
+ * the search box, History (the whole project's edits, in a window) and the account.
  */
 export function WorkspaceHeader({
   projectName,
@@ -40,6 +40,8 @@ export function WorkspaceHeader({
   suggestionsLabel,
   onRequests,
   onSuggestions,
+  onHistory,
+  historyReason,
 }: {
   projectName: string;
   /** "Screens board · Cart · Editing", "Focus mode" and so on. */
@@ -56,9 +58,14 @@ export function WorkspaceHeader({
   suggestionsLabel?: string | null;
   onRequests?: () => void;
   onSuggestions?: () => void;
+  /** Opens the History window. */
+  onHistory?: () => void;
+  /** When History can't be opened, why. */
+  historyReason?: string;
 }) {
   const search = KEY_MAP.search;
   const searchDisabled = searchReason !== undefined;
+  const historyOff = historyReason !== undefined || onHistory === undefined;
   return (
     <header className="@container flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
       <ActionMenu
@@ -108,10 +115,13 @@ export function WorkspaceHeader({
       </button>
       <button
         type="button"
-        aria-disabled="true"
-        title="A full list of past edits comes with the agent update. For now the toolbar shows the last edit."
-        onClick={(event) => event.preventDefault()}
-        className={`${control} shrink-0 cursor-not-allowed px-3 text-ink-muted opacity-60`}
+        aria-haspopup="dialog"
+        aria-disabled={historyOff ? "true" : undefined}
+        title={historyReason ?? (onHistory === undefined ? "History isn't available here" : "Every edit in this project, and a way to revert it")}
+        onClick={() => {
+          if (!historyOff) onHistory?.();
+        }}
+        className={`${control} shrink-0 px-3 ${historyOff ? "cursor-not-allowed text-ink-muted opacity-60" : "cursor-pointer hover:bg-ground"}`}
       >
         History
       </button>

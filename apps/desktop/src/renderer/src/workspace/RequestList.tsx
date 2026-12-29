@@ -3,6 +3,9 @@ import type { AgentRequestInfo } from "../../../shared/ipc.ts";
 import { ChevronDownSmallIcon, CloseIcon } from "../components/icons.tsx";
 import { CLAMP_AT, isOpen, timeAgo } from "./agentView.ts";
 
+/** Under this pane height the open list would cover most of the canvas, so it starts folded to its one-line header. */
+export const SHORT_PANE_PX = 620;
+
 /** What each state of a request says. Only what the file knows: the app can't see whether Claude Code is running. */
 export function requestStatus(r: AgentRequestInfo): string {
   switch (r.status) {
@@ -82,6 +85,7 @@ export function RequestList({
   onCancel,
   onClear,
   focusToken,
+  paneHeight = 0,
 }: {
   requests: readonly AgentRequestInfo[];
   now: number;
@@ -92,14 +96,19 @@ export function RequestList({
   onClear: (id?: string) => void;
   /** Changes when something asks to see the list (the header's request count): it opens and takes focus. */
   focusToken: number;
+  /** The pane's height in px, 0 when not known. In a short pane the list starts folded to its header. */
+  paneHeight?: number;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // What the person chose wins; until then the list is folded in a short pane (the pane may be measured after this
+  // mounts, and no request may exist yet, so it can't be decided once at the start).
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const collapsed = choice ?? (paneHeight > 0 && paneHeight < SHORT_PANE_PX);
   const head = useRef<HTMLButtonElement>(null);
   const seen = useRef(focusToken);
   useEffect(() => {
     if (seen.current === focusToken) return;
     seen.current = focusToken;
-    setCollapsed(false);
+    setChoice(false);
     head.current?.focus();
   }, [focusToken]);
 
@@ -112,7 +121,7 @@ export function RequestList({
           ref={head}
           type="button"
           aria-expanded={!collapsed}
-          onClick={() => setCollapsed((v) => !v)}
+          onClick={() => setChoice(!collapsed)}
           className="flex h-6 cursor-pointer items-center gap-1 rounded-control text-[12px] font-semibold hover:bg-surface"
         >
           <ChevronDownSmallIcon className={collapsed ? "-rotate-90" : ""} />

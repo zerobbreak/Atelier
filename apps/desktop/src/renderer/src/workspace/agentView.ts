@@ -25,10 +25,14 @@ export const onBoard = (list: readonly AgentSuggestionInfo[], boardId: string): 
 /** Pending suggestions that are shown on one part. */
 export const onPart = (list: readonly AgentSuggestionInfo[], nodeId: string): AgentSuggestionInfo[] => list.filter((s) => s.nodeId === nodeId);
 
-/** Marks for the layers tree: a ring on every part with a suggestion waiting. (A record with no prototype: ids come from a file.) */
-export function layerMarks(list: readonly AgentSuggestionInfo[]): LayerMarks {
+/**
+ * Marks for the layers tree: a ring on every part with a suggestion waiting, and a blue dot on every part an agent
+ * changed (`applied`: part id to the name of the agent). A record with no prototype: ids come from a file.
+ */
+export function layerMarks(list: readonly AgentSuggestionInfo[], applied: ReadonlyMap<string, string> = new Map()): LayerMarks {
   const marks: LayerMarks = Object.create(null) as LayerMarks;
   for (const s of list) marks[s.nodeId] = { ...marks[s.nodeId], pending: true };
+  for (const [nodeId, by] of applied) marks[nodeId] = { ...marks[nodeId], applied: true, appliedBy: by };
   return marks;
 }
 

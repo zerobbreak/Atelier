@@ -553,8 +553,8 @@ describe("controls that don't work yet", () => {
       expect(button).toHaveAttribute("aria-disabled", "true");
       expect(button.getAttribute("title")).toMatch(/There's nothing to (undo|redo)/);
     }
-    expect(screen.getByRole("button", { name: "History" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: "History" }).getAttribute("title")).toMatch(/agent update/);
+    // History is a real window now (see Workspace.activity.test.tsx): it is only off while the agent file hasn't loaded.
+    await waitFor(() => expect(screen.getByRole("button", { name: "History" })).not.toHaveAttribute("aria-disabled"));
   });
 
   it("the + menu lists each kind of new board, and choosing one opens the New board dialog", async () => {

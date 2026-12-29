@@ -62,6 +62,8 @@ export function CanvasToolbar({
   saving = false,
   onUndo,
   onRedo,
+  pendingCount = 0,
+  onPending,
 }: {
   zoomPercent: number;
   onZoomIn: () => void;
@@ -78,6 +80,10 @@ export function CanvasToolbar({
   saving?: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Suggestions waiting on this board. Shown beside the edit text only when the bar is wide enough for it whole. */
+  pendingCount?: number;
+  /** Opens the Suggested tab. */
+  onPending?: () => void;
 }) {
   const disabledBtn = `${iconButton} cursor-not-allowed text-ink opacity-40`;
   const stuck = viewDisabledReason !== undefined;
@@ -122,6 +128,19 @@ export function CanvasToolbar({
       >
         {saving ? "Saving…" : (history.undo ?? "No edits yet")}
       </span>
+      {pendingCount > 0 ? (
+        // Same width gate as the edit text, and it never shrinks, so it is whole or not there.
+        <button
+          type="button"
+          onClick={onPending}
+          title="Show the suggestions waiting for you"
+          data-testid="pending-count"
+          className="hidden h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-control px-2 text-[13px] font-medium whitespace-nowrap hover:bg-ground @[640px]:flex"
+        >
+          <i aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: "#8A5A9E" }} />
+          {pendingCount} pending
+        </button>
+      ) : null}
       <div className="min-w-0 flex-1" />
       <button type="button" aria-label={withKeys("zoom-out")} {...view(onZoomOut, withKeys("zoom-out"))} className={live}>
         <MinusIcon />
