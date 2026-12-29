@@ -103,6 +103,24 @@ body {
 .atelier-canvas .react-flow__attribution a {
   color: var(--color-ink-muted);
 }
+/* "Show quotes only" (Research board): everything is still drawn and laid out where it was, so measuring, outlines, hits and
+   drop places are unchanged; only the paint goes. Frames lose their fill, border and shadow, texts that aren't quotes lose
+   their colour, and instances and slots (which paint their own parts) are not drawn at all. The quotes keep their own look. */
+[data-quotes-only] [data-node-id]:not([data-quote]) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline-color: transparent !important;
+}
+[data-quotes-only] [data-node-type="text"]:not([data-quote]) {
+  color: transparent !important;
+  text-shadow: none !important;
+}
+[data-quotes-only] [data-node-type="component"],
+[data-quotes-only] [data-node-type="slot"] {
+  opacity: 0 !important;
+}
+
 /* The canvas group is focusable for keyboard pan and zoom; show it as an inset ring so it isn't clipped. */
 .atelier-canvas:focus-visible {
   outline-offset: -2px;

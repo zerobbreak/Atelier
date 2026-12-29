@@ -156,6 +156,15 @@ describe("starterChips", () => {
   });
 });
 
+describe("starterChips on a Research board", () => {
+  it("has its own, at most three each, for nothing, a cluster and a note, and leaves other boards alone", () => {
+    const own = [starterChips(null, false, "research", null), starterChips({ type: "frame" }, true, "research", "cluster"), starterChips({ type: "frame" }, false, "research", "note")];
+    for (const chips of own) expect(chips.length).toBeGreaterThan(0), expect(chips.length).toBeLessThanOrEqual(3);
+    expect(new Set(own.map((c) => c.join("|"))).size).toBe(3);
+    expect(starterChips({ type: "frame" }, false, "screens", null)).toEqual(starterChips({ type: "frame" }, false));
+  });
+});
+
 describe("timeAgo", () => {
   const now = Date.parse("2026-12-10T12:00:00.000Z");
   it("uses short words", () => {

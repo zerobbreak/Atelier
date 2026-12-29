@@ -7,7 +7,8 @@ import type { RenderContext } from "./render/index.ts";
 import { CanvasBusContext } from "./bus.ts";
 import { labelFor } from "./selection.ts";
 
-export type ArtboardData = { node: Node; ctx: RenderContext };
+/** `count` is a Research cluster's number of notes: the label then reads "Name · 6" in place of the size. */
+export type ArtboardData = { node: Node; ctx: RenderContext; count?: string };
 export type ArtboardFlowNode = FlowNode<ArtboardData, "artboard">;
 
 /** Attribute on the artboard's name; a click on it selects the artboard. The value is the React Flow id. */
@@ -26,7 +27,7 @@ function dimension(stored: unknown, measured: number | null): number | null {
  * is scaled by 1/zoom and made zoom times as wide, so it still lines up with the artboard's edge. It is its own
  * component so that a zoom re-renders this label and nothing else.
  */
-function ArtboardLabel({ id, name, size }: { id: string; name: string; size: string | null }) {
+function ArtboardLabel({ id, name, size, count }: { id: string; name: string; size: string | null; count?: string | undefined }) {
   const zoom = useViewportStore((s) => s.transform[2]);
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return (
@@ -37,7 +38,7 @@ function ArtboardLabel({ id, name, size }: { id: string; name: string; size: str
       style={{ width: `${z * 100}%`, transform: `scale(${1 / z})`, transformOrigin: "left bottom" }}
     >
       <span className="font-medium text-ink">{name}</span>
-      {size !== null ? <span className="text-ink-muted"> · {size}</span> : null}
+      {count !== undefined ? <span className="text-ink-muted"> · {count}</span> : size !== null ? <span className="text-ink-muted"> · {size}</span> : null}
     </div>
   );
 }
@@ -48,7 +49,7 @@ function ArtboardLabel({ id, name, size }: { id: string; name: string; size: str
  */
 function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const bus = useContext(CanvasBusContext);
-  const { node, ctx } = data;
+  const { node, ctx, count } = data;
   const element = useMemo(() => renderArtboard(node, ctx), [node, ctx]);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [drawn, setDrawn] = useState<{ w: number; h: number } | null>(null);
@@ -83,8 +84,8 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const h = dimension(stored.h, drawn?.h ?? null);
   return (
     <>
-      <ArtboardLabel id={id} name={labelFor(node)} size={w !== null && h !== null ? `${w} × ${h}` : null} />
-      <div ref={body} {...{ [BODY_ATTR]: id }}>
+      <ArtboardLabel id={id} name={labelFor(node)} size={w !== null && h !== null ? `${w} × ${h}` : null} count={count} />
+      <div ref={body} {...{ [BODY_ATTR]: id }} {...(ctx.quotes !== undefined ? { "data-quotes-only": "true" } : {})}>
         {element}
       </div>
     </>

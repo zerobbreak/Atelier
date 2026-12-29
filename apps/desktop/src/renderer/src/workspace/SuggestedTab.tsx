@@ -8,7 +8,8 @@ export type PartInfo = { kind: "part"; name: string } | { kind: "board" } | { ki
 
 const small = "flex h-7 cursor-pointer items-center rounded-control px-2.5 text-[12px] whitespace-nowrap";
 
-function Item({
+/** One waiting suggestion with its Accept, Dismiss, Compare and Show: the Suggested tab and a cluster's Summary both use it. */
+export function SuggestionItem({
   s,
   part,
   now,
@@ -151,7 +152,7 @@ export function SuggestedTab({
             </h3>
             <ul className="flex flex-col gap-2">
               {group.suggestions.map((s) => (
-                <Item
+                <SuggestionItem
                   key={s.id}
                   s={s}
                   part={part}

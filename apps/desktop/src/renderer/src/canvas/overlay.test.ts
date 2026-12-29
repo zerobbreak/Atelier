@@ -138,6 +138,14 @@ describe("placeCard", () => {
     expect(place.y + card.h).toBeLessThanOrEqual(pane.h - EDGE);
   });
 
+  it("goes over the foot of a tall selection rather than under the prompt bar", () => {
+    // Below would leave the pane's last 140px to share with the prompt bar, which covers the card's buttons.
+    const place = placeCard({ x: 24, y: 24, w: 330, h: 318 }, card, { w: 600, h: 544 }, { reserveBottom: 140, belowGap: 35 });
+    expect(place.side).toBe("inside");
+    expect(place.y).toBeGreaterThan(24);
+    expect(place.y + card.h).toBeLessThanOrEqual(544 - 140 - EDGE);
+  });
+
   it("falls back to leaving the reserve rather than going nowhere", () => {
     const place = placeCard({ x: 300, y: 40, w: 100, h: 500 }, card, { w: 800, h: 560 }, { reserveBottom: 140 });
     expect(place.y + card.h).toBeLessThanOrEqual(560 - EDGE);

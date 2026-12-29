@@ -74,6 +74,14 @@ export type InspectorPanelProps = {
   usageOf?: (component: ComponentInfo) => readonly ComponentInstance[];
   /** Shows a component on its own board. */
   onGoToComponent?: (component: ComponentInfo) => void;
+  /**
+   * Research board, selection in a cluster: the cluster's block goes under the heading (it is drawn with the panel's own
+   * section folds), and `subtitle` replaces the heading's second line. `key` changes with the cluster, not with the
+   * part, so moving from one note to the next keeps the block (and the keyboard on its buttons) as it is.
+   */
+  research?: { key: string; subtitle: string | null; render: (section: (id: string, title: string, body: ReactNode) => ReactNode) => ReactNode } | null;
+  /** Shown under the board's name when nothing is selected (the Research board's Display switch). */
+  overviewExtra?: ReactNode;
 };
 
 const MAX_LIST = 100;
@@ -152,9 +160,11 @@ function BoardOverview({
   layerCount,
   headingRef,
   onSelect,
+  extra,
 }: {
   board: Board;
   artboards: Node[];
+  extra?: ReactNode;
   layerCount: number | undefined;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   onSelect: (selection: Selection) => void;
@@ -174,6 +184,7 @@ function BoardOverview({
         </div>
       </div>
       <p className="py-3 text-[12px] leading-4 text-ink-muted">Click something on the board to inspect it.</p>
+      {extra}
       {artboards.length > 0 ? (
         <>
           <h3 className="flex h-8 items-center text-[12px] font-semibold text-ink-muted">Artboards</h3>
@@ -313,6 +324,8 @@ export function InspectorPanel({
   onFocusRequestHandled,
   usageOf,
   onGoToComponent,
+  research,
+  overviewExtra,
 }: InspectorPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
@@ -350,7 +363,7 @@ export function InspectorPanel({
   }, [requested, located, collapsed]);
 
   if (located === null || shown === null || info === null) {
-    return <BoardOverview board={board} artboards={artboards} layerCount={layerCount} headingRef={heading} onSelect={onSelect} />;
+    return <BoardOverview board={board} artboards={artboards} layerCount={layerCount} headingRef={heading} onSelect={onSelect} extra={overviewExtra} />;
   }
 
   const nodeId = located.node.id;
@@ -448,7 +461,7 @@ export function InspectorPanel({
   const sameEverywhere = (what: string) => (): CommitOutcome => `${what} is the same in every state. Change it on Default.`;
   // A variant says which component it belongs to and which state is selected.
   const isVariant = picks !== null && picks.variantIndex !== null && picks.component.variants[picks.variantIndex]?.node.id === nodeId;
-  const subtitle = isVariant && picks !== null ? `${plain(picks.component.name, 60)} · ${stateName === null ? "Default" : stateWord(stateName)}` : info.subtitle;
+  const subtitle = research?.subtitle ?? (isVariant && picks !== null ? `${plain(picks.component.name, 60)} · ${stateName === null ? "Default" : stateWord(stateName)}` : info.subtitle);
   const onDefault = stateName === null ? undefined : () => goTo(picks?.variantIndex ?? null, "");
   const variantName = picks !== null && picks.variantIndex !== null ? String(picks.component.variants[picks.variantIndex]?.name ?? "") : labelFor(located.node);
 
@@ -499,6 +512,8 @@ export function InspectorPanel({
         {picks !== null
           ? section("variant-properties", "Variant properties", <VariantProperties picks={picks} onState={(v) => goTo(picks.variantIndex, v)} onSize={(i) => goTo(i, picks.state ?? "")} />)
           : null}
+
+        {research ? <div key={`research:${research.key}`}>{research.render(section)}</div> : null}
 
         <div key={`component:${fieldsKey}`}>
         {info.component

@@ -21,6 +21,11 @@ import { AssetsPanel } from "./AssetsPanel.tsx";
 import { CanvasToolbar, Segmented } from "./CanvasToolbar.tsx";
 import { WorkspaceHeader } from "./Header.tsx";
 import { UsagePanel } from "./ComponentInspector.tsx";
+import { plain } from "../canvas/plain.ts";
+import { LinksPanel, QuotesSwitch, ResearchBlock, clusterSubtitle, noteSubtitle } from "./ResearchInspector.tsx";
+import { addClusterOps, addNoteOps, newTail } from "./researchOps.ts";
+import { boardStats, clusterFor, clustersOf, linksOf, noteFor, statsLine } from "./researchView.ts";
+import type { BoardLinkRow, Note } from "./researchView.ts";
 import { componentPicks, scopeName } from "./componentView.ts";
 import { InspectorPanel } from "./InspectorPanel.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
@@ -39,14 +44,14 @@ import type { PaneIndex, ToolId } from "./state.ts";
 import { useWorkspace } from "./useWorkspace.ts";
 import { useWorkspaceKeys } from "./useWorkspaceKeys.ts";
 import { KEY_MAP } from "./keymap.ts";
-import { artboardPlace, findInBoard, nameOps, positionOps } from "./fieldOps.ts";
+import { artboardPlace, findInBoard, nameOps, positionOps, textOps } from "./fieldOps.ts";
 import { freshNodeId, insertProblem, pinUnplaced, planIntent } from "./gestureOps.ts";
 import { NewBoardDialog } from "./NewBoardDialog.tsx";
 import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
 import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
 import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
 import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
-import { SuggestedTab } from "./SuggestedTab.tsx";
+import { SuggestedTab, SuggestionItem } from "./SuggestedTab.tsx";
 import type { PartInfo } from "./SuggestedTab.tsx";
 import { SuggestionCard } from "./SuggestionCard.tsx";
 import { useAgent } from "./useAgent.ts";
@@ -126,6 +131,18 @@ export function Workspace({
   // Enter and F2 ask the inspector to focus its text or name field; the panel clears the request when it has.
   const [focusRequest, setFocusRequest] = useState<{ kind: "name" | "content"; n: number } | null>(null);
   const requestCount = useRef(0);
+  // "Show quotes only" on a Research board: a view switch for reading. It is kept here, in memory, per board. Nothing
+  // is saved, and it is off again the next time the app starts.
+  const [quotesOnly, setQuotesOnly] = useState<ReadonlySet<string>>(() => new Set());
+  const setQuotes = useCallback((id: string, on: boolean) => {
+    setQuotesOnly((before) => {
+      if (before.has(id) === on) return before;
+      const next = new Set(before);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   // The app follows the focused board; a board the app sets from outside becomes the focused one here.
   const appBoardId = useRef(boardId);
@@ -492,10 +509,13 @@ export function Workspace({
     focusedModel?.located != null &&
     insertAt !== null &&
     (focusedModel.located.state !== undefined || (insertAt.parentId === String(focusedModel.located.artboard.id) && isSheetArtboard(focusedModel.located.artboard, ctx)));
+  const filteringFocused = focusedModel != null && focusedModel.board.kind === "research" && quotesOnly.has(focusedModel.board.id);
   const insertReason: string | null =
     focusedModel === null || focusedModel === undefined
       ? "There is no board to add it to"
-      : insertAt === null
+      : filteringFocused
+        ? "Only the quotes are shown. Turn off Show quotes only first, so you can see where it goes"
+        : insertAt === null
         ? "Select a frame on the board first: the component goes inside it"
         : onSheet
           ? "This is a component's variant sheet. Select a variant on the Default row, then add the component inside it"
@@ -513,7 +533,7 @@ export function Workspace({
     return value === "0" ? 0 : value === "1" ? 1 : null;
   };
   const dragOver = (spot: PointerSpot | null, spec: DropSpec) => {
-    if (compareRef.current !== null) return;
+    if (compareRef.current !== null || filteringFocused) return;
     const pane = spot === null ? null : paneAt(spot.target);
     if (dropPane.current !== null && dropPane.current !== pane) controllers.current[dropPane.current]?.previewDrop(null, spec);
     dropPane.current = pane;
@@ -527,6 +547,10 @@ export function Workspace({
     }
     const pane = paneAt(spot.target);
     if (pane === null) return; // let go over a panel: nothing to say
+    if (filteringFocused) {
+      editing.report("Only the quotes are shown. Turn off Show quotes only first, so you can see where the component goes.");
+      return;
+    }
     const controller = controllers.current[pane];
     if (controller === null || controller === undefined) {
       editing.report("This board has no frame yet. Add one first, then drop the component inside it.");
@@ -754,6 +778,91 @@ export function Workspace({
     [path],
   );
 
+  // ---- the Research board: clusters, notes, sources ----
+  const research = focusedModel ?? model0;
+  const researchBoard = research !== null && research !== undefined && research.board.kind === "research" ? research : null;
+  const clusters = useMemo(() => (researchBoard === null ? [] : clustersOf(researchBoard.artboards)), [researchBoard]);
+  const cluster = researchBoard === null ? null : clusterFor(clusters, researchBoard.located);
+  const note = noteFor(cluster, researchBoard?.located ?? null);
+  const filtering = researchBoard !== null && clusters.length > 0 && quotesOnly.has(researchBoard.board.id);
+
+  /** Selects a note (from a source chip) and brings it into view. The keyboard stays where it is: on the chip. */
+  const selectNote = (target: Note) => {
+    if (researchBoard === null || cluster === null) return;
+    const selection = selectionFor(researchBoard.artboards, cluster.artboardIndex, target.frame);
+    if (selection === null) return;
+    endCompare();
+    select(researchBoard.board.id, selection);
+    controllers.current[focusIndex]?.reveal(selection.artboardIndex, domIdOf(target.frame));
+  };
+
+  /** Add note: a copy of the shape of the cluster's last note, empty, saved in one edit; then its quote opens for typing. */
+  const addNote = () => {
+    if (researchBoard === null || cluster === null) return;
+    const boardId = researchBoard.board.id;
+    const at = cluster.artboardIndex;
+    const artboardId = String(cluster.artboard.id);
+    const tail = newTail();
+    const first = addNoteOps(researchBoard.board, at, artboardId, tail);
+    if (!first.ok) return editing.report(first.reason);
+    flushNudge();
+    void editingRef.current
+      .send(
+        boardId,
+        (b) => {
+          const planned = addNoteOps(b, at, artboardId, tail);
+          if (!planned.ok) throw new EditRefused(planned.reason);
+          return planned.ops;
+        },
+        { select: first.select },
+      )
+      .then((saved) => {
+        if (!saved || first.edit === null) return;
+        // The new note is selected (so its empty source shows in the inspector) and its quote opens where it is drawn.
+        const pane = visibleRef.current.indexOf(boardId);
+        controllers.current[pane === -1 ? 0 : pane]?.editText(first.edit, true);
+      });
+  };
+  const addNoteReason: string | null = filtering
+    ? "Only the quotes are shown. Turn off Show quotes only first, so you can see the new note"
+    : compare !== null
+      ? "Stop the preview first"
+      : null;
+
+  /** Add a cluster on a board with nothing on it: one edit. A second press finds the board no longer empty. */
+  const addCluster = useCallback(
+    (id: string) => {
+      const board = boardsRef.current.get(id);
+      if (board === undefined) return;
+      const tail = newTail();
+      const first = addClusterOps(board, tokensRef.current, tail);
+      if (!first.ok) return editingRef.current.report(first.reason);
+      void editingRef.current.send(
+        id,
+        (b) => {
+          const planned = addClusterOps(b, tokensRef.current, tail);
+          if (!planned.ok) throw new EditRefused(planned.reason);
+          return planned.ops;
+        },
+        { select: first.select },
+      );
+    },
+    [],
+  );
+
+  /** A commit for the quote or the source of the selected note: the words as typed, saved as one edit. */
+  const commitWords = (nodeId: string) => async (text: string): Promise<boolean | string> => {
+    if (researchBoard === null) return "There is no board to save to.";
+    const pre = textOps(researchBoard.board, nodeId, text);
+    if (!pre.ok) return pre.reason;
+    if (pre.ops.length === 0) return true;
+    return editingRef.current.send(researchBoard.board.id, (b) => {
+      const r = textOps(b, nodeId, text);
+      if (!r.ok) throw new EditRefused(r.reason);
+      return r.ops;
+    });
+  };
+
   useWorkspaceKeys({
     tool: chooseTool,
     toggleLayers: () => dispatch({ type: "toggle-layers" }),
@@ -917,7 +1026,74 @@ export function Workspace({
         content: <UsagePanel component={selectedComponent} instances={usageList} onGo={(i) => goToIn(i.boardId, i.artboardIndex, String(i.node.id))} />,
       }
     : undefined;
-  const shownTab: InspectorTab = inspectorTab === "usage" && usageSlot === undefined ? "design" : inspectorTab;
+  // A Research board has a Links tab: the project's links that start or end at it.
+  const linkRows = focusBoard.kind === "research" ? linksOf(project, focusBoard.id) : [];
+  const openLink = (row: BoardLinkRow) => (row.targetNode !== null ? goToPart(row.boardId, row.targetNode) : goToPart(row.boardId, null));
+  const linksSlot = focusBoard.kind === "research" ? { count: linkRows.length, content: <LinksPanel rows={linkRows} onOpen={openLink} /> } : undefined;
+  const shownTab: InspectorTab =
+    (inspectorTab === "usage" && usageSlot === undefined) || (inspectorTab === "links" && linksSlot === undefined) ? "design" : inspectorTab;
+  const designLabel = researchBoard !== null && cluster !== null ? (note !== null ? "Note" : "Cluster") : undefined;
+  // The suggestions that are about this cluster: on the cluster itself or on a part inside it.
+  const inCluster = (nodeId: string) => cluster !== null && findNode(cluster.artboard, nodeId) !== null;
+  const mineHere = cluster === null ? [] : boardPending.filter((s) => inCluster(s.nodeId));
+  const summary =
+    mineHere.length === 0 ? (
+      <p data-testid="summary-empty" className="pb-2 text-[12px] leading-4 text-ink-muted">
+        {agentBroken !== null
+          ? "The file that holds requests and suggestions can't be used, so there is no summary to show."
+          : "There is no summary yet. A request can ask for one: it comes back here as a suggestion you can accept."}
+      </p>
+    ) : (
+      <div data-testid="summary-list" className="flex flex-col gap-2 pb-2">
+        {mineHere.map((s) => {
+          const part = partOf(s.nodeId);
+          return (
+            <div key={s.id} className="flex flex-col gap-1">
+              {cluster !== null && s.nodeId !== String(cluster.artboard.id) && part.kind === "part" ? (
+                <p className="px-1 text-[12px] text-ink-muted">About {plain(part.name, 60)}</p>
+              ) : null}
+              <ul>
+                <SuggestionItem
+                  s={s}
+                  part={part}
+                  now={now}
+                  comparing={compare?.id === s.id}
+                  deciding={deciding.has(s.id)}
+                  onShow={(x) => showPart(x.boardId, x.nodeId)}
+                  onAccept={(x) => void acceptSuggestion(x)}
+                  onDismiss={(x) => void dismissSuggestion(x)}
+                  onCompare={(x) => void startCompare(x)}
+                />
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    );
+  const researchSlot =
+    researchBoard !== null && cluster !== null
+      ? {
+          key: `${String(cluster.artboard.id)}:${cluster.artboardIndex}`,
+          subtitle: note !== null && located?.node === note.frame ? noteSubtitle(note) : located?.node === cluster.artboard ? clusterSubtitle(cluster) : null,
+          render: (section: (id: string, title: string, body: React.ReactNode) => React.ReactNode) => (
+            <ResearchBlock
+              section={section}
+              cluster={cluster}
+              note={note}
+              currentOrder={note}
+              commitQuote={note === null ? () => "There is no note selected." : commitWords(String(note.quote.id))}
+              commitSource={note === null ? () => "There is no note selected." : commitWords(String(note.source.id))}
+              summary={summary}
+              onSelectNote={selectNote}
+              onAddNote={addNote}
+              addReason={addNoteReason}
+              quotesOnly={filtering}
+              onQuotesOnly={(on) => setQuotes(focusBoard.id, on)}
+            />
+          ),
+        }
+      : null;
+  const overviewExtra = researchBoard !== null && clusters.length > 0 ? <QuotesSwitch on={filtering} onChange={(on) => setQuotes(focusBoard.id, on)} /> : undefined;
   const suggested = {
     count: boardPending.length,
     content:
@@ -974,16 +1150,29 @@ export function Workspace({
         ),
     };
   };
+  // Whether the request would be about a whole cluster: the cluster's artboard itself is what is selected.
+  const clusterSelected = cluster !== null && agentLocated !== null && agentLocated.ancestors.length === 0 && agentLocated.node === cluster.artboard;
   const promptBar = (paneHeight: number) =>
     agentBroken !== null ? (
       <BrokenAgentNotice message={agentBroken} onReset={() => void agent.reset()} />
     ) : (
       <PromptBar
-        scope={scopeSelected && agentLocated !== null ? { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) } : { kind: "board", name: boardTitle(focusBoard) }}
+        scope={
+          scopeSelected && agentLocated !== null
+            ? clusterSelected
+              ? { kind: "cluster", name: labelFor(agentLocated.node) }
+              : { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) }
+            : { kind: "board", name: boardTitle(focusBoard) }
+        }
         onRemoveScope={scopeSelected ? () => setRemovedFor(scopeKey) : null}
         draft={draft}
         onDraft={setDraft}
-        chips={starterChips(scopeSelected && agentLocated !== null ? agentLocated.node : null, agentLocated !== null && agentLocated.ancestors.length === 0, agentBoard?.kind)}
+        chips={starterChips(
+          scopeSelected && agentLocated !== null ? agentLocated.node : null,
+          agentLocated !== null && agentLocated.ancestors.length === 0,
+          agentBoard?.kind,
+          scopeSelected && clusterSelected ? "cluster" : scopeSelected && note !== null && agentLocated?.node === note.frame ? "note" : null,
+        )}
         paneHeight={paneHeight}
         onSend={sendRequest}
         onLeave={() => focused()?.focus()}
@@ -1008,6 +1197,7 @@ export function Workspace({
       onRename={(nodeId, name) => renameLayer(focusBoard.id, nodeId, name)}
       onRefuse={onRefuse}
       marks={marks}
+      footerNote={clusters.length > 0 ? statsLine(boardStats(clusters)) : null}
     />
   );
   const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
@@ -1165,6 +1355,9 @@ export function Workspace({
                           onAsk={askAgent}
                           {...(askReason !== undefined ? { askReason } : {})}
                           {...(focusIndex === index ? { renderOver: promptBar } : {})}
+                          quotesOnly={quotesOnly.has(model.board.id)}
+                          onShowAll={(id) => setQuotes(id, false)}
+                          onAddCluster={addCluster}
                         />
                       </PaneSlot>
                     );
@@ -1219,6 +1412,8 @@ export function Workspace({
               onTab={setInspectorTab}
               suggested={suggested}
               {...(usageSlot !== undefined ? { usage: usageSlot } : {})}
+              {...(linksSlot !== undefined ? { links: linksSlot } : {})}
+              {...(designLabel !== undefined ? { designLabel } : {})}
             >
               <InspectorPanel
                 board={focusBoard}
@@ -1236,6 +1431,8 @@ export function Workspace({
                 onFocusRequestHandled={() => setFocusRequest(null)}
                 usageOf={usageOf}
                 onGoToComponent={goToComponent}
+                research={researchSlot}
+                overviewExtra={overviewExtra}
                 recentEdits={
                   located === null || recent.length === 0 ? null : (
                     <RecentEdits key={`${focusBoard.id}\u0000${located.node.id}`} items={recent} now={now} reverting={reverting} onRevert={(id) => void revertEdit(id)} />

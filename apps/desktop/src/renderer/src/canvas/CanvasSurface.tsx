@@ -88,6 +88,8 @@ type SurfaceProps = {
   /** The sparkle in the quick bar asks an agent about the selection; `askReason` says why it can't right now. */
   onAsk?: () => void;
   askReason?: string;
+  /** A short count shown after an artboard's name in place of its size (a Research cluster's notes), by artboard position. */
+  counts?: readonly (string | null)[];
 };
 
 const DOT = "#e4e0d5";
@@ -148,6 +150,7 @@ function Surface({
   agent = null,
   onAsk,
   askReason,
+  counts,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -214,7 +217,7 @@ function Surface({
         // An artboard being dragged shows at its new place; nothing is saved until the drop.
         position: movingArtboard !== null && movingArtboard.index === index ? { x: movingArtboard.x, y: movingArtboard.y } : (positions[index] ?? { x: 0, y: 0 }),
         measured: measuredBy.current.get(flowNodeId(index, String(node.id))),
-        data: { node, ctx },
+        data: { node, ctx, ...(counts?.[index] != null ? { count: counts[index] } : {}) },
         // React Flow turns pointer events off on nodes that can't be dragged or selected.
         style: { pointerEvents: "all" },
         draggable: false,
@@ -222,7 +225,7 @@ function Surface({
         connectable: false,
         focusable: false,
       })),
-    [artboards, positions, ctx, movingArtboard],
+    [artboards, positions, ctx, movingArtboard, counts],
   );
 
   // ---- the text editor ----

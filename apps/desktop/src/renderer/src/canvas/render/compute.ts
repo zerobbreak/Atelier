@@ -10,7 +10,16 @@ import { isRecord } from "./responsive.ts";
  * with it an instance draws the real component and a components artboard may be drawn as a variant sheet. Without it
  * (a plain tree with no project behind it) an instance stays a labelled box.
  */
-export type RenderContext = { tokens: Tokens; theme: Theme; components?: ComponentIndex };
+export type RenderContext = {
+  tokens: Tokens;
+  theme: Theme;
+  components?: ComponentIndex;
+  /**
+   * "Show quotes only" on a Research board: the ids of the texts that stay in view. Everything else is drawn in place
+   * but not painted (so layout, measuring and hits are unchanged). Absent when the view is normal.
+   */
+  quotes?: ReadonlySet<string>;
+};
 
 export const ROOT_COLORS = {
   light: { color: "#1d1c19", background: "#ffffff" },

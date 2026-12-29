@@ -565,3 +565,14 @@ describe("live updates", () => {
     expect(style).not.toHaveProperty("backgroundColor");
   });
 });
+
+describe("quotes", () => {
+  it("marks only the text parts whose ids are in the set, and nothing when there is no set", () => {
+    const tree = node({ id: "root", children: [node({ id: "q", type: "text", text: "A" }), node({ id: "s", type: "text", text: "B" }), node({ id: "f" })] });
+    const marked = mount(tree, { ...light, quotes: new Set(["q", "f"]) });
+    expect(marked.querySelector('[data-node-id="q"]')).toHaveAttribute("data-quote", "true");
+    expect(marked.querySelector('[data-node-id="s"]')).not.toHaveAttribute("data-quote");
+    expect(marked.querySelector('[data-node-id="f"]')).not.toHaveAttribute("data-quote"); // not a text part
+    expect(mount(tree).querySelector("[data-quote]")).toBeNull();
+  });
+});

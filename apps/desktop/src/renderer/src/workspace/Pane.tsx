@@ -13,6 +13,7 @@ import { isEmptyRoot, locate } from "../canvas/selection.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
 import { CloseIcon, FrameToolIcon, SwapIcon } from "../components/icons.tsx";
 import { btnPrimary } from "../components/ui.ts";
+import { clustersOf, labelCount, quoteIds } from "./researchView.ts";
 
 /** What one pane shows: a board, worked out once by the workspace. */
 export type PaneModel = {
@@ -60,6 +61,9 @@ export function Pane({
   onAsk,
   askReason,
   renderOver,
+  quotesOnly = false,
+  onShowAll,
+  onAddCluster,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -103,6 +107,11 @@ export function Pane({
   askReason?: string;
   /** Things drawn over the pane's bottom edge (the prompt bar), given the pane's height. */
   renderOver?: (paneHeight: number) => ReactNode;
+  /** Research board: "Show quotes only" is on. The canvas then only shows and selects, and a pill says how to turn it off. */
+  quotesOnly?: boolean;
+  onShowAll?: (boardId: string) => void;
+  /** Research board with nothing on it: "Add a cluster". */
+  onAddCluster?: (boardId: string) => void;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -128,6 +137,22 @@ export function Pane({
     () => (previewing ? locate(shownArtboards, located === null ? null : { id: located.node.id, artboardId: String(located.artboard.id), artboardIndex: located.artboardIndex }) : located),
     [previewing, shownArtboards, located],
   );
+
+  // A Research board's clusters, read from what is drawn (so a previewed board counts its own notes). They give the
+  // artboard labels their "Name · 6", and say which texts "Show quotes only" keeps.
+  const research = board.kind === "research";
+  const clusters = useMemo(() => (research && !empty ? clustersOf(shownArtboards) : []), [research, empty, shownArtboards]);
+  const counts = useMemo(() => {
+    if (clusters.length === 0) return undefined;
+    const out: (string | null)[] = shownArtboards.map(() => null);
+    for (const c of clusters) out[c.artboardIndex] = labelCount(c);
+    return out;
+  }, [clusters, shownArtboards]);
+  const quotesShown = research && quotesOnly && clusters.length > 0;
+  const baseCtx = previewing && previewCtx !== undefined ? previewCtx : ctx;
+  const drawCtx = useMemo<RenderContext>(() => (quotesShown ? { ...baseCtx, quotes: quoteIds(clusters) } : baseCtx), [quotesShown, baseCtx, clusters]);
+  // While only the quotes are shown the canvas is a view: nothing is drawn, moved or typed into what can't be seen.
+  const editable = !previewing && !quotesShown;
 
   return (
     <section
@@ -171,7 +196,20 @@ export function Pane({
         </div>
       ) : null}
       <div ref={box} className="relative flex min-h-0 flex-1 flex-col">
-      {empty ? (
+      {empty && research && onAddCluster ? (
+        <div className="flex flex-1 items-center justify-center bg-ground p-8">
+          <div className="flex max-w-[44ch] flex-col items-center text-center">
+            <p className="text-[16px] font-semibold">There are no clusters on this board yet</p>
+            <p className="mt-1 text-[14px] leading-[22px] text-ink-muted">
+              A cluster groups notes about one theme. Each note holds a quote and where it came from.
+            </p>
+            <button type="button" onClick={() => onAddCluster(boardId)} className={`${btnPrimary("lg")} mt-4`}>
+              <FrameToolIcon />
+              Add a cluster
+            </button>
+          </div>
+        </div>
+      ) : empty ? (
         <div className="flex flex-1 items-center justify-center bg-ground p-8">
           <div className="flex max-w-[44ch] flex-col items-center text-center">
             <p className="text-[16px] font-semibold">There's nothing on this board yet</p>
@@ -189,7 +227,7 @@ export function Pane({
           key={board.id}
           board={shownBoard}
           artboards={shownArtboards}
-          ctx={previewing && previewCtx !== undefined ? previewCtx : ctx}
+          ctx={drawCtx}
           located={shownLocated}
           onSelect={previewing ? previewSelect : select}
           onMeasured={previewing ? noMeasure : measured}
@@ -201,8 +239,9 @@ export function Pane({
           label={`Canvas: ${title}`}
           focusMode={focusMode}
           holdArrows={!previewing && located !== null && located.ancestors.length === 0}
-          tool={previewing ? "move" : tool}
-          {...(previewing ? {} : { onIntent: intent, onRefuse, onInserted: inserted })}
+          tool={editable ? tool : "move"}
+          {...(editable ? { onIntent: intent, onRefuse, onInserted: inserted } : {})}
+          {...(counts !== undefined ? { counts } : {})}
           agent={agent}
           {...(onAsk ? { onAsk } : {})}
           {...(askReason !== undefined ? { askReason } : {})}
@@ -222,6 +261,23 @@ export function Pane({
             className="h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[12px] font-medium text-white hover:bg-white/15"
           >
             Stop (Esc)
+          </button>
+        </div>
+      ) : null}
+      {quotesShown ? (
+        <div
+          role="status"
+          data-testid="quotes-only-label"
+          className="absolute top-3 left-3 z-30 flex h-8 max-w-[calc(100%-24px)] items-center gap-2 rounded-full border border-line bg-surface pr-1 pl-3.5 text-[12px] whitespace-nowrap shadow-float"
+        >
+          <b className="font-semibold">Showing quotes only</b>
+          <span className="truncate text-ink-muted">Nothing is saved or hidden in the file</span>
+          <button
+            type="button"
+            onClick={() => onShowAll?.(boardId)}
+            className="h-6 shrink-0 cursor-pointer rounded-full bg-ground px-2.5 text-[12px] font-medium text-ink hover:bg-line"
+          >
+            Show everything
           </button>
         </div>
       ) : null}

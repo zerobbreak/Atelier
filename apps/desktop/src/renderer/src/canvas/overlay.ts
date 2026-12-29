@@ -116,6 +116,12 @@ export function placeCard(
     c.x >= EDGE && c.y >= EDGE && c.x + card.w <= pane.w - EDGE && c.y + card.h <= pane.h - bottom - EDGE;
   const roomy = candidates.find((c) => inside(c, reserveBottom));
   if (roomy) return roomy;
+  // Under the prompt bar its buttons couldn't be pressed: over the foot of the selection is better, when it fits there.
+  const floor = pane.h - reserveBottom;
+  if (reserveBottom > 0 && card.h + 2 * EDGE <= floor) {
+    const y = Math.min(box.y + box.h, floor) - card.h - EDGE;
+    return make("inside", clampX(Math.max(box.x, 0) + CARD_GAP), clamp(y, EDGE, floor - card.h - EDGE));
+  }
   const any = candidates.find((c) => inside(c, 0));
   if (any) return any;
   // Nowhere clear: inside the visible part of the selection, near its top.

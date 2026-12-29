@@ -90,7 +90,12 @@ export function boardWithSuggestions(project: Project, list: readonly AgentSugge
 }
 
 /** Up to three starting points for the text field, by what is selected. They only fill the field in. */
-export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string): string[] {
+export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string, researchPart?: "cluster" | "note" | null): string[] {
+  if (boardKind === "research") {
+    if (researchPart === "cluster") return ["Summarise this cluster", "Find the strongest quote", "Suggest a clearer name"];
+    if (researchPart === "note") return ["Tighten this quote", "Check the source", "Suggest a better cluster"];
+    if (node === null) return ["Group notes by theme", "Spot repeated points", "Name each cluster"];
+  }
   if (boardKind === "components") {
     if (node === null) return ["Check every variant", "Review the states", "Use brand tokens"];
     if (isArtboard) return ["Check the sizes", "Review the states", "Use brand tokens"];

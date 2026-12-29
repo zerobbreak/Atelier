@@ -8,7 +8,9 @@ import { RequestList } from "./RequestList.tsx";
 /** Below this pane height the starter chips go first: the bar must never cover the canvas's controls. */
 export const CHIPS_MIN_PANE_HEIGHT = 520;
 
-export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string };
+export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string };
+
+const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : "Board");
 
 const NOTE = "Agents suggest. You decide what is applied.";
 const chip =
@@ -144,9 +146,9 @@ export function PromptBar({
           className="box-border flex h-16 items-center gap-2 rounded-card border border-line-strong bg-surface px-3 shadow-float"
         >
           <SparkleIcon size={18} className="shrink-0 text-accent" />
-          <span className="flex h-8 max-w-[220px] shrink-0 items-center gap-0.5 rounded-full border border-line bg-ground pl-2.5 text-[12px] font-medium whitespace-nowrap" title={`${scope.kind === "selection" ? "Selection" : "Board"}: ${scope.name}`}>
+          <span className="flex h-8 max-w-[220px] shrink-0 items-center gap-0.5 rounded-full border border-line bg-ground pl-2.5 text-[12px] font-medium whitespace-nowrap" title={`${scopeWord(scope)}: ${scope.name}`}>
             <span className="truncate">
-              {scope.kind === "selection" ? "Selection" : "Board"}: {scope.name}
+              {scopeWord(scope)}: {scope.name}
             </span>
             {onRemoveScope ? (
               <button

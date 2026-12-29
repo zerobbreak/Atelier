@@ -86,6 +86,7 @@ function buildNode(
     const identity: Record<string, string> = inside
       ? { "data-instance-part": kindOf(rec) }
       : { "data-node-id": attr(real["id"]), "data-node-type": instance ? "component" : kindOf(real) };
+    if (!inside && ctx.quotes !== undefined && kindOf(real) === "text" && ctx.quotes.has(attr(real["id"]))) identity["data-quote"] = "true";
     if (mark !== undefined) {
       identity["data-sheet-cell"] = attr(mark.cell);
       identity["data-sheet-state"] = mark.state;

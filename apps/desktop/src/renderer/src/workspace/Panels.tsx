@@ -130,13 +130,16 @@ export function LeftPanel({
   );
 }
 
-export type InspectorTab = "design" | "usage" | "suggested";
+export type InspectorTab = "design" | "usage" | "links" | "suggested";
 
 /** What the Suggested tab shows. B9 fills it; until then the tab says so and has no count. */
 export type SuggestedSlot = { count: number; content: ReactNode };
 
 /** The Usage tab of a Components board: the instances of the selected component. Only that board has the tab. */
 export type UsageSlot = { count: number; content: ReactNode };
+
+/** The Links tab of a Research board: the board's links to other boards. */
+export type LinksSlot = { count: number; content: ReactNode };
 
 /**
  * The inspector's frame, 328px and full height below the header: a 40px tab row and the slot below it. Prototype is
@@ -148,6 +151,8 @@ export function InspectorFrame({
   onTab,
   suggested,
   usage,
+  links,
+  designLabel,
   children,
 }: {
   onCollapse: () => void;
@@ -156,6 +161,10 @@ export function InspectorFrame({
   suggested?: SuggestedSlot;
   /** Given on a Components board: the tabs are then Properties, Usage and Suggested (there is no Prototype there). */
   usage?: UsageSlot;
+  /** Given on a Research board: the tabs are then Cluster (or Note), Links and Suggested. */
+  links?: LinksSlot;
+  /** What the first tab is called: "Design" unless a board says otherwise ("Cluster", "Note"). */
+  designLabel?: string;
   children: ReactNode;
 }) {
   const keys = KEY_MAP["inspector-panel"].keys;
@@ -176,9 +185,22 @@ export function InspectorFrame({
             onClick={() => onTab("design")}
             className={`${tabBase} ${tab === "design" ? tabOn : tabOff}`}
           >
-            {usage ? "Properties" : "Design"}
+            {designLabel ?? (usage ? "Properties" : "Design")}
           </button>
-          {usage ? (
+          {links ? (
+            <button
+              type="button"
+              role="tab"
+              id="inspector-tab-links"
+              aria-selected={tab === "links"}
+              aria-controls="inspector-panel-links"
+              onClick={() => onTab("links")}
+              className={`${tabBase} ${tab === "links" ? tabOn : tabOff}`}
+            >
+              Links
+              <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{links.count}</span>
+            </button>
+          ) : usage ? (
             <button
               type="button"
               role="tab"
@@ -213,7 +235,7 @@ export function InspectorFrame({
             className={`${tabBase} ${tab === "suggested" ? tabOn : tabOff}`}
           >
             Suggested
-            {count > 0 || usage ? (
+            {count > 0 || usage || links ? (
               <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{count}</span>
             ) : null}
           </button>
@@ -246,6 +268,17 @@ export function InspectorFrame({
           className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
           {usage.content}
+        </div>
+      ) : null}
+      {links ? (
+        <div
+          role="tabpanel"
+          id="inspector-panel-links"
+          aria-labelledby="inspector-tab-links"
+          hidden={tab !== "links"}
+          className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+        >
+          {links.content}
         </div>
       ) : null}
       <div

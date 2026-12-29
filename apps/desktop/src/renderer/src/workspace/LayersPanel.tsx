@@ -57,6 +57,8 @@ export type LayersPanelProps = {
   onRename?: (nodeId: string, name: string) => Promise<boolean> | void;
   /** Says why a move can't be done. */
   onRefuse?: (message: string) => void;
+  /** A line above the layer count in the footer ("2 sources · 13 notes" on a Research board). */
+  footerNote?: string | null;
 };
 
 export { ROW_HEIGHT };
@@ -89,7 +91,7 @@ const domId = (treeId: string, key: string) => `${treeId}-${key.replace(/[^\w-]/
 type DragView = { key: string; nodeId: string; label: string; x: number; y: number; drop: RowDrop | null; problem: string | null };
 type DragState = { row: TreeRow; startX: number; startY: number; started: boolean };
 
-export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse }: LayersPanelProps) {
+export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse, footerNote }: LayersPanelProps) {
   const treeId = useId();
   const boardName = board.name.trim() === "" ? "this board" : board.name;
   const [query, setQuery] = useState("");
@@ -579,6 +581,7 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
             Suggestion waiting
           </span>
         ) : null}
+        {footerNote ? <span data-testid="layers-footer-note">{footerNote}</span> : null}
         <span>
           {total} {total === 1 ? "layer" : "layers"} · {located ? 1 : 0} selected
         </span>
