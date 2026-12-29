@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { BoardKind } from "@atelier/schema";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { CloseIcon, PlusIcon } from "../components/icons.tsx";
 import { ActionMenu } from "./ActionMenu.tsx";
@@ -8,13 +9,12 @@ import { useWheelToScroll } from "./useWheelToScroll.ts";
 /** A board as the tab bar and the All boards menu show it. */
 export type BoardTab = { id: string; name: string; kind: string; count: number };
 
-const NO_CREATE = "Creating boards arrives with editing";
-const ADD_ITEMS: MenuItem[] = [
-  { id: "screens", label: "New screens board", disabledReason: NO_CREATE },
-  { id: "components", label: "New components board", disabledReason: NO_CREATE },
-  { id: "research", label: "New research board", disabledReason: NO_CREATE },
-  { id: "flow", label: "New flow board", disabledReason: NO_CREATE },
-  { id: "handoff", label: "New handoff board", disabledReason: NO_CREATE },
+const ADD_KINDS: { kind: BoardKind; label: string }[] = [
+  { kind: "screens", label: "New screens board" },
+  { kind: "components", label: "New components board" },
+  { kind: "research", label: "New research board" },
+  { kind: "flow", label: "New flow board" },
+  { kind: "handoff", label: "New handoff board" },
 ];
 
 /**
@@ -27,12 +27,15 @@ export function TabBar({
   activeId,
   onSelect,
   onClose,
+  onNewBoard,
   children,
 }: {
   tabs: BoardTab[];
   activeId: string;
   onSelect: (boardId: string) => void;
   onClose: (boardId: string) => void;
+  /** The "+" menu: a new board of this kind. */
+  onNewBoard: (kind: BoardKind) => void;
   children?: ReactNode;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -122,7 +125,7 @@ export function TabBar({
       <div className="mb-1 ml-1 shrink-0">
         <ActionMenu
           label="New board"
-          items={ADD_ITEMS}
+          items={ADD_KINDS.map(({ kind, label }): MenuItem => ({ id: kind, label, onSelect: () => onNewBoard(kind) }))}
           buttonClassName="flex size-8 cursor-pointer items-center justify-center rounded-control text-ink-muted hover:bg-ground hover:text-ink"
         >
           <PlusIcon size={16} />

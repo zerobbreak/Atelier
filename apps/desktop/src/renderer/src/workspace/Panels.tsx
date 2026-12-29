@@ -118,7 +118,7 @@ export function LeftPanel({
         id="left-panel-body"
         role="tabpanel"
         aria-labelledby={`left-tab-${tab}`}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {/* Layers stays mounted while Assets is shown, so the tree keeps its folds, filter and scroll. */}
         <div hidden={tab !== "layers"} className="flex min-h-0 flex-1 flex-col">
@@ -221,7 +221,7 @@ export function InspectorFrame({
         id="inspector-panel-suggested"
         aria-labelledby="inspector-tab-suggested"
         hidden={tab !== "suggested"}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {suggested?.content ?? (
           <p className="p-4 text-[13px] leading-5 text-ink-muted">

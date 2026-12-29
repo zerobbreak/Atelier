@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Board, Project, Theme } from "@atelier/schema";
+import type { Board, BoardKind, Project, Theme } from "@atelier/schema";
 import { artboardsOf, walkNodes } from "@atelier/schema";
+import type { EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
 import { Rail } from "../components/Rail.tsx";
@@ -32,6 +33,10 @@ import type { PaneIndex } from "./state.ts";
 import { useWorkspace } from "./useWorkspace.ts";
 import { useWorkspaceKeys } from "./useWorkspaceKeys.ts";
 import { KEY_MAP } from "./keymap.ts";
+import { artboardPlace, findInBoard, positionOps } from "./fieldOps.ts";
+import { NewBoardDialog } from "./NewBoardDialog.tsx";
+import { deleteOps, duplicateOps } from "./nodeOps.ts";
+import { EditRefused, useEditing } from "./useEditing.ts";
 
 const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
 
@@ -57,6 +62,8 @@ export function Workspace({
   project,
   account,
   boardId,
+  path,
+  onEdited,
   issue,
   onSwitch,
   onBack,
@@ -66,6 +73,13 @@ export function Workspace({
   account: Account;
   /** The focused board, as the app knows it. */
   boardId: string;
+  /** The project's folder, as main knows it: edits, undo and redo are sent for it. */
+  path: string;
+  /**
+   * A save, undo or redo finished: the app puts the new project on screen. It says false when something newer was
+   * already applied (the result is then older than what is shown).
+   */
+  onEdited: (path: string, result: EditResult) => boolean;
   issue: string | null;
   /** Back to the project list. */
   onSwitch: () => void;
@@ -88,6 +102,10 @@ export function Workspace({
   const controllers = useRef<[CanvasController | null, CanvasController | null]>([null, null]);
   const panesBox = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<{ boardId: string; artboardIndex: number | null; n: number } | null>(null);
+  const [newBoard, setNewBoard] = useState<BoardKind | null>(null);
+  // Enter and F2 ask the inspector to focus its text or name field; the panel clears the request when it has.
+  const [focusRequest, setFocusRequest] = useState<{ kind: "name" | "content"; n: number } | null>(null);
+  const requestCount = useRef(0);
 
   // The app follows the focused board; a board the app sets from outside becomes the focused one here.
   const appBoardId = useRef(boardId);
@@ -159,6 +177,16 @@ export function Workspace({
     [dispatch],
   );
 
+  const editing = useEditing({
+    path,
+    project,
+    onSaved: onEdited,
+    onSelect: (id, selection) => select(id, selection),
+    onCreated: (id) => dispatch({ type: "open-board", boardId: id }),
+  });
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+
   // After a jump to an artboard or a layer, the pane fits just that artboard, so what was found is in view. A jump to a
   // board only opens it, and the view remembered for that board stays as it was.
   useEffect(() => {
@@ -223,6 +251,103 @@ export function Workspace({
   const focused = () => controllers.current[focusIndex];
   const allIds = project.boards.map((b) => b.id);
 
+  // ---- editing keys ----
+  const selectedModel = focusedModel;
+  const selectedLocated = selectedModel?.located ?? null;
+  const selectedBoard = selectedModel?.board ?? null;
+
+  // A run of arrow keys on an artboard is saved once, after 400 ms without a key or when focus leaves.
+  const nudgeRun = useRef<{ boardId: string; nodeId: string; x: number; y: number; drawn: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const flushNudge = useCallback(() => {
+    const run = nudgeRun.current;
+    if (run === null) return;
+    nudgeRun.current = null;
+    clearTimeout(run.timer);
+    void editingRef.current.send(run.boardId, (b) => {
+      const r = positionOps(b, run.nodeId, { x: run.x, y: run.y }, run.drawn);
+      if (!r.ok) throw new EditRefused(r.reason);
+      return r.ops;
+    });
+  }, []);
+  const flushRef = useRef(flushNudge);
+  flushRef.current = flushNudge;
+  const selectedKey = selectedLocated ? `${selectedBoard?.id}\u0000${selectedLocated.node.id}` : "";
+  // Choosing something else, or leaving the workspace, ends the run.
+  useEffect(() => () => flushRef.current(), [selectedKey]);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      if (nudgeRun.current !== null && !(event.target instanceof Element && event.target.closest(".atelier-canvas"))) flushRef.current();
+    };
+    document.addEventListener("focusin", onFocusIn);
+    window.addEventListener("blur", () => flushRef.current());
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+
+  const nudge = (dx: number, dy: number): boolean => {
+    if (selectedBoard === null || selectedLocated === null || selectedLocated.ancestors.length !== 0) return false;
+    const nodeId = selectedLocated.node.id;
+    const found = findInBoard(selectedBoard, nodeId);
+    if (found === null) return false;
+    const drawn = measured[focusIndex] ? { x: measured[focusIndex]!.x, y: measured[focusIndex]!.y } : null;
+    let run = nudgeRun.current;
+    if (run !== null && (run.boardId !== selectedBoard.id || run.nodeId !== nodeId)) {
+      flushNudge();
+      run = null;
+    }
+    if (run === null) {
+      const here = artboardPlace(selectedBoard, found, drawn);
+      run = { boardId: selectedBoard.id, nodeId, x: here.x, y: here.y, drawn, timer: setTimeout(() => undefined, 0) };
+    }
+    clearTimeout(run.timer);
+    run.x += dx;
+    run.y += dy;
+    run.timer = setTimeout(() => flushRef.current(), 400);
+    nudgeRun.current = run;
+    return true;
+  };
+
+  /** Opens the inspector on its Design tab and asks it to focus the name or the text field. */
+  const requestField = (kind: "name" | "content") => {
+    if (state.inspectorCollapsed) dispatch({ type: "toggle-inspector" });
+    setInspectorTab("design");
+    setFocusRequest({ kind, n: ++requestCount.current });
+  };
+
+  const wholePart = (make: (board: Board, id: string) => ReturnType<typeof deleteOps>): boolean => {
+    if (selectedBoard === null || selectedLocated === null) return false;
+    const id = selectedLocated.node.id;
+    const boardId = selectedBoard.id;
+    flushNudge();
+    const first = make(selectedBoard, id);
+    if (!first.ok) {
+      editing.report(first.reason);
+      return true;
+    }
+    void editing.send(
+      boardId,
+      (b) => {
+        const r = make(b, id);
+        if (!r.ok) throw new EditRefused(r.reason);
+        return r.ops;
+      },
+      { select: first.select },
+    );
+    return true;
+  };
+
+  const doUndo = (): boolean => {
+    if (editing.history.undo === null && !editing.busy) return false;
+    flushNudge();
+    void editing.undo();
+    return true;
+  };
+  const doRedo = (): boolean => {
+    if (editing.history.redo === null && !editing.busy) return false;
+    flushNudge();
+    void editing.redo();
+    return true;
+  };
+
   useWorkspaceKeys({
     tool: (tool) => dispatch({ type: "set-tool", tool }),
     toggleLayers: () => dispatch({ type: "toggle-layers" }),
@@ -252,6 +377,21 @@ export function Workspace({
       return false;
     },
     space: setSpaceHeld,
+    undo: doUndo,
+    redo: doRedo,
+    deleteSelection: () => wholePart(deleteOps),
+    duplicate: () => wholePart(duplicateOps),
+    rename: () => {
+      if (selectedLocated === null) return false;
+      requestField("name");
+      return true;
+    },
+    editText: () => {
+      if (selectedLocated === null || selectedLocated.node.type !== "text") return false;
+      requestField("content");
+      return true;
+    },
+    nudge,
   });
 
   const tabs = useMemo<BoardTab[]>(
@@ -349,17 +489,31 @@ export function Workspace({
               {announcement}
             </p>
             {issue !== null ? <IssueBanner message={issue} className="mx-4 my-2" /> : null}
+            {editing.error !== null ? (
+              <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-[#E9C4BF] bg-[#FBEDEB] px-4 py-2 text-[13px] text-ink">
+                <span className="min-w-0 flex-1">{editing.error}</span>
+                <button
+                  type="button"
+                  onClick={editing.dismissError}
+                  className="h-7 shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 text-[12px] font-medium hover:bg-ground"
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
             <TabBar
               tabs={openTabs}
               activeId={focusBoard.id}
               onSelect={(id) => dispatch({ type: "open-board", boardId: id })}
               onClose={(id) => dispatch({ type: "close-tab", boardId: id })}
+              onNewBoard={(kind) => setNewBoard(kind)}
             >
               <AllBoardsMenu
                 boards={tabs}
                 openIds={state.tabs}
                 canSplit={project.boards.length > 1}
                 onOpen={(id, beside) => dispatch({ type: "open-board", boardId: id, beside })}
+                onNewBoard={() => setNewBoard("screens")}
               />
               <Segmented
                 label="Board layout"
@@ -413,6 +567,10 @@ export function Workspace({
                   theme={theme}
                   onTheme={setTheme}
                   viewDisabledReason={focusedModel?.empty ? "This board has nothing to zoom to yet" : undefined}
+                  history={editing.history}
+                  saving={editing.busy}
+                  onUndo={() => void doUndo()}
+                  onRedo={() => void doRedo()}
                 />
                 <div ref={panesBox} className="atelier-thin-scrollbar relative flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
                   {[model0, split ? model1 : null].map((model, i) => {
@@ -488,12 +646,23 @@ export function Workspace({
                 onClear={() => select(focusBoard.id, null, true)}
                 focusToken={focusToken}
                 layerCount={focusedModel?.layerCount}
+                send={editing.send}
+                canUndo={editing.history.undo !== null}
+                focusRequest={focusRequest}
+                onFocusRequestHandled={() => setFocusRequest(null)}
               />
             </InspectorFrame>
           )}
         </div>
       </div>
       {searchOpen ? <QuickJump project={project} onGo={goTo} onClose={() => setSearchOpen(false)} /> : null}
+      {newBoard !== null ? (
+        <NewBoardDialog
+          initialKind={newBoard}
+          onCreate={async (kind, name) => (await editing.createBoard(kind, name)) !== null}
+          onClose={() => setNewBoard(null)}
+        />
+      ) : null}
     </div>
   );
 }

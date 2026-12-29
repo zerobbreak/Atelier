@@ -38,7 +38,7 @@ export function AssetsPanel({ project, theme = "light", onJump }: AssetsPanelPro
           />
         </label>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      <div className="relative min-h-0 flex-1 overflow-y-auto pb-3">
         {nothingAtAll ? (
           <div className="px-4 py-3 text-[13px] leading-5 text-ink-muted">
             <p className="font-medium text-ink">No assets yet</p>

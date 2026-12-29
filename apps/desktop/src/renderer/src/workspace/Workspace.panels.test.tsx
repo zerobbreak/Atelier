@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Node, Project } from "@atelier/schema";
 import { installApi, makeProject } from "../test-utils.ts";
-import { Workspace } from "./Workspace.tsx";
+import { EditableWorkspace } from "./test-harness.tsx";
 
 // The insides of the two side panels and the decoration on the canvas: layers tree, assets, inspector, overlays.
 
@@ -53,7 +53,7 @@ const projectWith = (board: Board, extra: Partial<Project> = {}): Project =>
 
 function mount(project: Project) {
   const base = { project, account, boardId: "b1", issue: null as string | null, onSwitch: vi.fn(), onBack: vi.fn(), onFocusBoard: vi.fn() };
-  const view = render(<Workspace {...base} />);
+  const view = render(<EditableWorkspace {...base} />);
   return { ...view, base };
 }
 

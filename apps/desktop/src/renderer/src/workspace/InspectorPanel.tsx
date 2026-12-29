@@ -1,22 +1,51 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Board, Node } from "@atelier/schema";
-import { inspect } from "../canvas/inspect.ts";
-import type { Inspection } from "../canvas/inspect.ts";
+import { describeValue, inspect, slashForm } from "../canvas/inspect.ts";
+import type { Inspection, Row } from "../canvas/inspect.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import { clip, plain } from "../canvas/plain.ts";
 import { describeIssue } from "../canvas/plain.ts";
+import { breakpointFor } from "../canvas/render/index.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
 import { labelFor, selectionFor } from "../canvas/selection.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
 import { ArtboardIcon, BoardIcon, ComponentLayerIcon, SlotLayerIcon, TextLayerIcon } from "../components/icons.tsx";
-import { CellField, CheckRow, Section, TextContentField, ValueField } from "./fields.tsx";
+import { CellField, CheckRow, Section, SelectField, TextContentField, ValueField } from "./fields.tsx";
+import {
+  ALIGN_CONTENT,
+  ALIGN_ITEMS,
+  alignWords,
+  borderKeys,
+  fillKey,
+  layoutOps,
+  nameOps,
+  parseCoordinate,
+  positionOps,
+  readLayout,
+  readSize,
+  readStyle,
+  readText,
+  sizeOps,
+  spaceTokens,
+  styleOps,
+  textOps,
+} from "./fieldOps.ts";
+import type { FieldResult, StyleKind } from "./fieldOps.ts";
+import { FieldInput, stepNumberText, useDraft } from "./inputs.tsx";
+import type { CommitOutcome } from "./inputs.tsx";
 import { useCollapsedSections } from "./sections.ts";
+import { tokenOptions } from "./tokenOptions.ts";
+import { EditRefused } from "./useEditing.ts";
+import type { SendBoardOperations } from "./useEditing.ts";
 
 /**
  * What the Inspector slot receives. `onSelect` is for a choice made inside the panel (it takes focus back to the
  * panel's heading afterwards); `onClear` clears the selection. `focusToken` goes up by one each time such a
  * choice was made. `recentEdits` is the slot for the agent update: it is hidden while it is empty.
+ * `send` saves board operations (see useEditing); `canUndo` says whether the footer may mention Ctrl+Z.
+ * `focusRequest` asks the panel to focus the name or the text field (Enter and F2); the panel calls
+ * `onFocusRequestHandled` once it has done so, or when there is nothing to focus.
  */
 export type InspectorPanelProps = {
   board: Board;
@@ -32,13 +61,17 @@ export type InspectorPanelProps = {
   layerCount?: number;
   /** "Recent edits on this element", filled in by the agent update. Not shown when it is null or undefined. */
   recentEdits?: ReactNode;
+  send: SendBoardOperations;
+  canUndo: boolean;
+  focusRequest?: { kind: "name" | "content"; n: number } | null;
+  onFocusRequestHandled?: () => void;
 };
 
 const MAX_LIST = 100;
 
-// X and Y are measured and read-only. Layout decides where a layer sits; an artboard's place is its spot on the canvas.
+// X and Y are measured. Layout decides where a layer sits, so only an artboard's canvas position can be set.
 const placeTitle = (axis: string, artboard: boolean) =>
-  artboard ? `${axis} is where this artboard sits on the canvas. Moving artboards comes with editing` : `Layout decides where this sits, so ${axis} is measured and can't be set`;
+  artboard ? `${axis} is where this artboard sits on the canvas` : `Layout decides where this sits, so ${axis} is measured and can't be set`;
 const placeNote = (artboard: boolean) => (artboard ? "canvas position" : "set by layout");
 
 function KindGlyph({ info }: { info: Inspection }) {
@@ -118,7 +151,7 @@ function BoardOverview({
   onSelect: (selection: Selection) => void;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line">
         <BoardIcon size={18} className="shrink-0 text-ink-muted" />
         <div className="min-w-0 flex-1">
@@ -159,18 +192,174 @@ function BoardOverview({
   );
 }
 
-/** The inspector's Design tab: the selected element's values as they are stored and drawn, and its checks. Shows values only. */
-export function InspectorPanel({ board, artboards, located, ctx, measured, onSelect, focusToken, layerCount, recentEdits }: InspectorPanelProps) {
+const emptyValue = { text: "", token: false, swatch: null, resolved: null, missing: false } as const;
+const bareRow = (id: string, label: string): Row => ({ id, label, value: emptyValue, from: null });
+
+/** A stored style value as the text of its field: tokens in slash form, opacity as a percentage, "" when not set. */
+function storedText(value: string | number | undefined, kind: StyleKind): string {
+  if (value === undefined) return "";
+  if (typeof value === "number") return kind === "opacity" ? `${Math.round(value * 10000) / 100}%` : String(value);
+  return slashForm(value);
+}
+
+const percentStep = (text: string, delta: number) => stepNumberText(text, delta, 0, 100);
+const pxStep = (text: string, delta: number) => stepNumberText(text, delta, 0, 20000);
+const placeStep = (text: string, delta: number) => stepNumberText(text, delta, -1_000_000, 1_000_000);
+const plainStep = (text: string, delta: number) => stepNumberText(text, delta, 0);
+
+/** The name in the heading: double-click it (or press F2) to change it. Enter and blur save, Escape goes back. */
+function NameHeading({
+  name,
+  info,
+  headingRef,
+  editing,
+  setEditing,
+  commit,
+}: {
+  name: string;
+  info: Inspection;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  commit: (text: string) => Promise<CommitOutcome> | CommitOutcome;
+}) {
+  if (!editing) {
+    return (
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        onDoubleClick={() => setEditing(true)}
+        className="truncate text-[14px] font-semibold outline-none"
+        title={`${info.name}. Double-click or press F2 to rename`}
+      >
+        {info.name}
+      </h2>
+    );
+  }
+  return <RenameInput name={name} commit={commit} onDone={() => { setEditing(false); requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true })); }} />;
+}
+
+function RenameInput({ name, commit, onDone }: { name: string; commit: (text: string) => Promise<CommitOutcome> | CommitOutcome; onDone: () => void }) {
+  const draft = useDraft(name, async (text) => {
+    const outcome = await commit(text);
+    if (outcome === true) onDone();
+    return outcome;
+  });
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.select();
+  }, []);
+  return (
+    <div className="min-w-0">
+      <input
+        ref={ref}
+        aria-label="Name"
+        aria-invalid={draft.problem !== null ? true : undefined}
+        value={draft.value}
+        spellCheck={false}
+        onChange={(event) => draft.type(event.target.value)}
+        onBlur={() => {
+          if (draft.editing) draft.commit();
+          else onDone();
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            if (draft.editing) draft.commit();
+            else onDone();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            draft.revert();
+            onDone();
+          }
+        }}
+        className="h-7 w-full min-w-0 rounded-control border border-line bg-surface px-1.5 text-[14px] font-semibold"
+      />
+      {draft.problem !== null ? (
+        <p role="alert" className="text-[12px] leading-4 text-[#B3362B]">
+          {draft.problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The inspector's Design tab: the selected element's values as they are stored and drawn, each one an input, and its checks. */
+export function InspectorPanel({
+  board,
+  artboards,
+  located,
+  ctx,
+  measured,
+  onSelect,
+  focusToken,
+  layerCount,
+  recentEdits,
+  send,
+  canUndo,
+  focusRequest,
+  onFocusRequestHandled,
+}: InspectorPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
+  const [renaming, setRenaming] = useState(false);
   const { collapsed, toggle } = useCollapsedSections();
   useEffect(() => {
     if (focusToken > 0) heading.current?.focus({ preventScroll: true });
   }, [focusToken]);
   const info = useMemo(() => (located ? inspect(located, ctx, measured) : null), [located, ctx, measured]);
+  const boardRef = useRef(board);
+  boardRef.current = board;
+
+  // Enter and F2 ask for a field. A folded section is opened first; the effect then runs again and focuses.
+  const requested = focusRequest ?? null;
+  useEffect(() => {
+    if (requested === null) return;
+    if (located === null) return void onFocusRequestHandled?.();
+    if (requested.kind === "name") {
+      setRenaming(true);
+      return void onFocusRequestHandled?.();
+    }
+    if (collapsed.has("text")) return void toggle("text");
+    const field = contentRef.current;
+    if (field === null) return void onFocusRequestHandled?.();
+    field.focus({ preventScroll: false });
+    field.select();
+    onFocusRequestHandled?.();
+  }, [requested, located, collapsed]);
 
   if (located === null || info === null) {
     return <BoardOverview board={board} artboards={artboards} layerCount={layerCount} headingRef={heading} onSelect={onSelect} />;
   }
+
+  const nodeId = located.node.id;
+  const rawNode = located.node;
+  const bp = breakpointFor(located.artboard);
+  const tokens = ctx.tokens;
+
+  /** A commit function for one field: checks what was typed against the board as it is, then saves it as an edit. */
+  const make =
+    (build: (b: Board, text: string) => FieldResult) =>
+    async (text: string): Promise<CommitOutcome> => {
+      const pre = build(boardRef.current, text);
+      if (!pre.ok) return pre.reason;
+      if (pre.ops.length === 0) return true;
+      const boardId = boardRef.current.id;
+      return send(boardId, (b) => {
+        const r = build(b, text);
+        if (!r.ok) throw new EditRefused(r.reason);
+        return r.ops;
+      });
+    };
+  const style = (property: string, kind: StyleKind) => make((b, text) => styleOps(b, nodeId, property, text, kind, tokens));
+  const layoutPatch = (patch: Parameters<typeof layoutOps>[2]) => void make((b) => layoutOps(b, nodeId, patch, tokens))("");
+  const colorOptions = tokenOptions(tokens, "color", ctx.theme);
+  const radiusOptions = tokenOptions(tokens, "radius", ctx.theme);
+  const typeOptions = tokenOptions(tokens, "type", ctx.theme);
+  const spaceOptions = tokenOptions(tokens, "space", ctx.theme);
 
   const section = (id: string, title: string, body: ReactNode) => (
     <Section id={id} title={title} folded={collapsed.has(id)} onToggle={toggle}>
@@ -179,17 +368,61 @@ export function InspectorPanel({ board, artboards, located, ctx, measured, onSel
   );
   const { layout } = info;
   const hasRecent = recentEdits !== null && recentEdits !== undefined && recentEdits !== false;
-  const colorRow = info.text?.color;
+  const fieldsKey = `${board.id}\u0000${nodeId}\u0000${located.artboardIndex}`;
+
+  // ---- appearance: always the same rows for a part that has a fill (fill, radius, opacity, border, shadow) ----
+  const rowOf = (id: string, label: string) => info.appearance.find((r) => r.id === id) ?? bareRow(id, label);
+  const styleRow = (id: string, label: string, property: string, kind: StyleKind, extra: Partial<Parameters<typeof ValueField>[0]> = {}) => {
+    const now = readStyle(rawNode, bp, property);
+    const row = rowOf(id, label);
+    return (
+      <ValueField
+        key={id}
+        row={row}
+        stored={storedText(now.value, kind)}
+        onCommit={style(property, kind)}
+        placeholder={kind === "opacity" ? "100%" : kind === "radius" ? "0" : "None"}
+        {...extra}
+      />
+    );
+  };
+  const isTextNode = info.kind === "text";
+  const fillProperty = fillKey(rawNode, bp);
+  const border = borderKeys(rawNode, bp);
+  const longhands = !(border.length === 1 && border[0] === "border");
+  const BORDER_LABEL: Record<string, string> = { border: "Border", borderWidth: "Width", borderStyle: "Style", borderColor: "Color" };
+  const BORDER_NAME: Record<string, string> = { border: "Border", borderWidth: "Border width", borderStyle: "Border style", borderColor: "Border color" };
+
+  const l = readLayout(rawNode, bp).layout;
+  const mode = l?.mode === "row" || l?.mode === "grid" ? l.mode : "column";
+  const words = alignWords(l?.align);
+  const canAddLayout = spaceTokens(tokens).length > 0;
+  const isArtboard = info.isArtboard;
+  const gapRow = l ? describeValue("gap", l.gap, ctx, undefined) : emptyValue;
+  const paddingRow = l ? describeValue("padding", l.padding, ctx, undefined) : emptyValue;
+  const place = (axis: "x" | "y") =>
+    make((b, text) => {
+      const v = parseCoordinate(text);
+      if (typeof v === "object") return { ok: false, reason: v.reason };
+      return positionOps(b, nodeId, { [axis]: v }, measured ? { x: measured.x, y: measured.y } : null);
+    });
+  const size = (axis: "w" | "h") => make((b, text) => sizeOps(b, nodeId, axis, text));
+  const content = readText(rawNode, bp).value;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-2">
         <div className="flex h-14 items-center gap-2 border-b border-line">
           <KindGlyph info={info} />
           <div className="min-w-0 flex-1">
-            <h2 ref={heading} tabIndex={-1} className="truncate text-[14px] font-semibold outline-none" title={info.name}>
-              {info.name}
-            </h2>
+            <NameHeading
+              name={typeof rawNode.name === "string" ? rawNode.name : ""}
+              info={info}
+              headingRef={heading}
+              editing={renaming}
+              setEditing={setRenaming}
+              commit={make((b, text) => nameOps(b, nodeId, text))}
+            />
             <p className="truncate text-[12px] text-ink-muted" title={info.subtitle}>
               {info.subtitle}
             </p>
@@ -206,66 +439,247 @@ export function InspectorPanel({ board, artboards, located, ctx, measured, onSel
           ) : null}
         </div>
 
-        {section(
-          "layout",
-          "Layout",
-          <>
-            <div className="flex flex-wrap gap-2">
-              <CellField id="x" label="X" value={layout.x} title={placeTitle("X", info.isArtboard)} note={placeNote(info.isArtboard)} />
-              <CellField id="y" label="Y" value={layout.y} title={placeTitle("Y", info.isArtboard)} note={placeNote(info.isArtboard)} />
-              <CellField id="w" label="W" value={layout.w} hint={layout.wHint} from={layout.sizeFrom} />
-              <CellField id="h" label="H" value={layout.h} hint={layout.hHint} from={layout.sizeFrom} />
-            </div>
-            <div className="mt-1 flex min-h-9 items-center gap-2 text-[12px] text-ink-muted" data-field="auto-layout">
-              <span className="text-[13px] font-medium whitespace-nowrap text-ink">Auto layout</span>
-              <span className="min-w-0 truncate">
-                {layout.auto ? autoLine(layout.auto) : "None"}
-                {layout.auto?.from ? ` · from ${layout.auto.from}` : ""}
-              </span>
-            </div>
-          </>,
-        )}
+        <div key={fieldsKey}>
+          {section(
+            "layout",
+            "Layout",
+            <>
+              <div className="flex flex-wrap gap-2">
+                <CellField
+                  id="x"
+                  label="X"
+                  value={layout.x}
+                  title={placeTitle("X", isArtboard)}
+                  note={placeNote(isArtboard)}
+                  onCommit={isArtboard ? place("x") : undefined}
+                  step={placeStep}
+                />
+                <CellField
+                  id="y"
+                  label="Y"
+                  value={layout.y}
+                  title={placeTitle("Y", isArtboard)}
+                  note={placeNote(isArtboard)}
+                  onCommit={isArtboard ? place("y") : undefined}
+                  step={placeStep}
+                />
+                <CellField
+                  id="w"
+                  label="W"
+                  value={layout.w}
+                  hint={layout.wHint}
+                  from={readSize(rawNode, bp, "w").override ? layout.sizeFrom : null}
+                  onCommit={size("w")}
+                  step={pxStep}
+                />
+                <CellField
+                  id="h"
+                  label="H"
+                  value={layout.h}
+                  hint={layout.hHint}
+                  from={readSize(rawNode, bp, "h").override ? layout.sizeFrom : null}
+                  onCommit={size("h")}
+                  step={pxStep}
+                />
+              </div>
+              <div className="mt-1" data-field="auto-layout">
+                <div className="flex min-h-9 items-center gap-2 text-[12px] text-ink-muted">
+                  <span className="text-[13px] font-medium whitespace-nowrap text-ink">Auto layout</span>
+                  {layout.auto?.from ? <span>from {layout.auto.from}</span> : null}
+                  <div className="flex-1" />
+                  {l === null ? (
+                    <button
+                      type="button"
+                      aria-disabled={canAddLayout ? undefined : "true"}
+                      title={canAddLayout ? "Lay the children out in a row or column" : "Add a spacing token to this project first: gap and padding use them"}
+                      onClick={() => canAddLayout && layoutPatch({ mode: "column" })}
+                      className={`h-8 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink ${canAddLayout ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed opacity-60"}`}
+                    >
+                      Add auto layout
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => layoutPatch(null)}
+                      title="Take auto layout off"
+                      className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink hover:bg-ground"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {l !== null ? (
+                  <div className="flex flex-col gap-2 pb-2">
+                    <div className="flex gap-2">
+                      <SelectField
+                        id="layout-mode"
+                        label="Direction"
+                        value={mode}
+                        choices={[
+                          { value: "row", label: "Row" },
+                          { value: "column", label: "Column" },
+                          { value: "grid", label: "Grid" },
+                        ]}
+                        onPick={(value) => layoutPatch({ mode: value as "row" | "column" | "grid" })}
+                      />
+                      <label className="flex min-w-0 flex-1 items-end gap-1.5 pb-1.5 text-[13px] text-ink">
+                        <input
+                          type="checkbox"
+                          checked={l.wrap === true}
+                          disabled={mode === "grid"}
+                          onChange={(event) => layoutPatch({ wrap: event.target.checked })}
+                          className="size-4 accent-[#B84A22]"
+                        />
+                        Wrap
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <SelectField
+                        id="layout-align-items"
+                        label="Align items"
+                        value={words.items}
+                        choices={ALIGN_ITEMS.map((w) => ({ value: w, label: w }))}
+                        onPick={(value) => layoutPatch({ align: `${value} ${words.content}` })}
+                      />
+                      <SelectField
+                        id="layout-align-content"
+                        label="Align content"
+                        value={words.content}
+                        choices={ALIGN_CONTENT.map((w) => ({ value: w, label: w }))}
+                        onPick={(value) => layoutPatch({ align: `${words.items} ${value}` })}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      {(["gap", "padding"] as const).map((field) => {
+                        const raw = typeof l[field] === "string" ? l[field] : "";
+                        const shown = field === "gap" ? gapRow : paddingRow;
+                        return (
+                          <div key={field} data-field={`layout-${field}`} className="flex min-w-0 flex-1 flex-col gap-0.5 text-[12px] text-ink-muted">
+                            <span>{field === "gap" ? "Gap" : "Padding"}</span>
+                            <FieldInput
+                              label={field === "gap" ? "Gap" : "Padding"}
+                              stored={slashForm(raw)}
+                              onCommit={make((b, text) => layoutOps(b, nodeId, { [field]: text }, tokens))}
+                              options={spaceOptions}
+                              swatch={null}
+                              right={shown.missing ? "not in this project" : shown.resolved}
+                              missing={shown.missing}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </>,
+          )}
 
-        {section(
-          "appearance",
-          "Appearance",
-          info.appearance.length > 0 ? (
-            info.appearance.map((row) => <ValueField key={row.id} row={row} />)
-          ) : (
-            <p className="pb-2 text-[12px] text-ink-muted">Nothing to show for text on its own.</p>
-          ),
-        )}
-
-        {info.text
-          ? section(
-              "text",
-              "Text",
+          {section(
+            "appearance",
+            "Appearance",
+            isTextNode && info.appearance.length === 0 ? (
               <>
-                <TextContentField content={info.text.content} />
-                {info.text.style ? <ValueField row={info.text.style} /> : null}
-                {colorRow ? (
+                {styleRow("opacity", "Opacity", "opacity", "opacity", { step: percentStep })}
+                {styleRow("border", "Border", "border", "raw", { label: "Border" })}
+                {styleRow("shadow", "Shadow", "boxShadow", "raw")}
+              </>
+            ) : (
+              <>
+                {styleRow("fill", "Fill", fillProperty, "color", { options: colorOptions, clearLabel: "None" })}
+                {styleRow("radius", "Radius", "borderRadius", "radius", { options: radiusOptions, clearLabel: "None", step: plainStep })}
+                {styleRow("opacity", "Opacity", "opacity", "opacity", { step: percentStep })}
+                {border.map((key) => {
+                  const now = readStyle(rawNode, bp, key);
+                  const row: Row = {
+                    id: longhands ? `border-${key.slice(6).toLowerCase()}` : "border",
+                    label: BORDER_LABEL[key] ?? key,
+                    value: now.value === undefined ? emptyValue : describeValue(key, now.value, ctx, undefined),
+                    from: now.override ? (bp ?? null) : null,
+                  };
+                  return (
+                    <ValueField
+                      key={key}
+                      row={row}
+                      label={BORDER_NAME[key]}
+                      stored={storedText(now.value, "raw")}
+                      onCommit={style(key, key === "borderColor" ? "color" : "raw")}
+                      options={key === "borderColor" ? colorOptions : undefined}
+                      clearLabel={key === "borderColor" ? "None" : undefined}
+                      placeholder="None"
+                    />
+                  );
+                })}
+                {styleRow("shadow", "Shadow", "boxShadow", "raw")}
+              </>
+            ),
+          )}
+
+          {info.text
+            ? section(
+                "text",
+                "Text",
+                <>
+                  <TextContentField content={content} onCommit={make((b, text) => textOps(b, nodeId, text))} inputRef={contentRef} />
+                  {(() => {
+                    const font = readStyle(rawNode, bp, "font");
+                    const row = info.text!.style ?? bareRow("type-style", "Style");
+                    return (
+                      <ValueField
+                        row={row}
+                        stored={storedText(font.value, "font")}
+                        onCommit={style("font", "font")}
+                        options={typeOptions}
+                        clearLabel="None"
+                        placeholder={row.value.text === "Custom" ? "Custom" : "None"}
+                        label="Text style"
+                      />
+                    );
+                  })()}
                   <ValueField
-                    row={colorRow}
+                    row={info.text.color}
+                    stored={storedText(readStyle(rawNode, bp, "color").value, "color")}
+                    onCommit={style("color", "color")}
+                    options={colorOptions}
+                    clearLabel="None"
+                    placeholder="Inherited"
+                    label="Text color"
                     right={
                       info.contrast ? (
                         <span data-testid="contrast-ratio" style={{ color: info.contrast.status === "fail" ? "#B3362B" : undefined }}>
                           {info.contrast.text}
                         </span>
-                      ) : null
+                      ) : info.text.color.value.missing ? (
+                        "not in this project"
+                      ) : (
+                        info.text.color.value.resolved
+                      )
                     }
                   />
-                ) : null}
-              </>,
-            )
-          : null}
+                </>,
+              )
+            : null}
 
-        {info.more.length > 0
-          ? section(
-              "more-styles",
-              `More styles · ${info.more.length}`,
-              info.more.map((row) => <ValueField key={row.id} row={row} />),
-            )
-          : null}
+          {info.more.length > 0
+            ? section(
+                "more-styles",
+                `More styles · ${info.more.length}`,
+                info.more.map((row) => {
+                  const property = row.id.slice("more:".length);
+                  return (
+                    <ValueField
+                      key={row.id}
+                      row={row}
+                      label={row.label}
+                      stored={storedText(readStyle(rawNode, bp, property).value, "raw")}
+                      onCommit={style(property, "raw")}
+                      placeholder="None"
+                    />
+                  );
+                }),
+              )
+            : null}
+        </div>
 
         {info.component
           ? section(
@@ -346,6 +760,7 @@ export function InspectorPanel({ board, artboards, located, ctx, measured, onSel
         <span className="whitespace-nowrap">
           {info.counts.bound} bound · {info.counts.hard} hard-coded
         </span>
+        {canUndo ? <span className="whitespace-nowrap">Ctrl+Z undoes the last edit</span> : null}
       </div>
     </div>
   );

@@ -23,6 +23,11 @@ export type KeyId =
   | "zoom-out"
   | "undo"
   | "redo"
+  | "delete"
+  | "duplicate"
+  | "rename"
+  | "edit-text"
+  | "nudge"
   | "all-boards-open"
   | "all-boards-beside"
   | "escape";
@@ -50,6 +55,11 @@ export const KEY_MAP: Record<KeyId, KeyEntry> = {
   "zoom-out": { id: "zoom-out", label: "Zoom out", keys: "Ctrl+-" },
   undo: { id: "undo", label: "Undo", keys: "Ctrl+Z" },
   redo: { id: "redo", label: "Redo", keys: "Ctrl+Shift+Z" },
+  delete: { id: "delete", label: "Delete", keys: "Delete" },
+  duplicate: { id: "duplicate", label: "Duplicate", keys: "Ctrl+D" },
+  rename: { id: "rename", label: "Rename", keys: "F2" },
+  "edit-text": { id: "edit-text", label: "Edit text", keys: "Enter" },
+  nudge: { id: "nudge", label: "Move the artboard", keys: "Arrow keys" },
   "all-boards-open": { id: "all-boards-open", label: "Open", keys: "Enter" },
   "all-boards-beside": { id: "all-boards-beside", label: "Beside", keys: "Alt+Enter" },
   escape: { id: "escape", label: "Back out", keys: "Esc" },
@@ -66,6 +76,10 @@ export function keyIdFor(event: KeyEventLike): KeyId | null {
   const { key, code, shiftKey, altKey } = event;
   if (event.ctrlKey) {
     if (altKey) return null;
+    // Before the shift check below: Ctrl+Shift+Z is redo.
+    if (key === "z" || key === "Z") return shiftKey ? "redo" : "undo";
+    if (key === "y" || key === "Y") return shiftKey ? null : "redo";
+    if (key === "d" || key === "D") return shiftKey ? null : "duplicate";
     if (key === "\\" || code === "Backslash" || key === "|") return shiftKey ? "inspector-panel" : "layers-panel";
     // The zoom keys count with Shift too: Ctrl+Shift+= is how "+" is typed on many keyboards.
     if (key === "=" || key === "+") return "zoom-in";
@@ -86,12 +100,20 @@ export function keyIdFor(event: KeyEventLike): KeyId | null {
     }
   }
   if (altKey) return null;
+  if (key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight") return "nudge";
   if (shiftKey) {
     if (code === "Digit1" || key === "!") return "fit";
     if (key === "A") return "ask-agent";
     return null;
   }
   switch (key) {
+    case "Delete":
+    case "Backspace":
+      return "delete";
+    case "Enter":
+      return "edit-text";
+    case "F2":
+      return "rename";
     case "v":
     case "V":
       return "tool-move";

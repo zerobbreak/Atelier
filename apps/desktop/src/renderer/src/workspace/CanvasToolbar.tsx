@@ -5,7 +5,6 @@ import { KEY_MAP, withKeys } from "./keymap.ts";
 import { useWheelToScroll } from "./useWheelToScroll.ts";
 
 const iconButton = "flex size-8 shrink-0 items-center justify-center rounded-control";
-const WAITING = "Editing comes next";
 
 /** The segmented control used for Single | Split and Light | Dark: 26px buttons in a 2px frame. */
 export function Segmented<T extends string>({
@@ -59,6 +58,10 @@ export function CanvasToolbar({
   theme,
   onTheme,
   viewDisabledReason,
+  history,
+  saving = false,
+  onUndo,
+  onRedo,
 }: {
   zoomPercent: number;
   onZoomIn: () => void;
@@ -69,6 +72,12 @@ export function CanvasToolbar({
   onTheme: (theme: Theme) => void;
   /** Set when there is nothing to zoom (an empty board): the view buttons then say why they do nothing. */
   viewDisabledReason?: string;
+  /** The next undo and redo steps as plain labels (null: nothing to do), and what the buttons do. */
+  history: { undo: string | null; redo: string | null };
+  /** An edit is being saved: the history text says so until it is done. */
+  saving?: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }) {
   const disabledBtn = `${iconButton} cursor-not-allowed text-ink opacity-40`;
   const stuck = viewDisabledReason !== undefined;
@@ -85,29 +94,33 @@ export function CanvasToolbar({
   });
   return (
     <div ref={bar} role="toolbar" aria-label="Canvas view" className="atelier-hide-scrollbar @container flex h-10 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line bg-surface px-2">
-      <button
-        type="button"
-        aria-label={withKeys("undo")}
-        aria-disabled="true"
-        title={`${withKeys("undo")}: ${WAITING}`}
-        onClick={(event) => event.preventDefault()}
-        className={disabledBtn}
-      >
-        <UndoIcon />
-      </button>
-      <button
-        type="button"
-        aria-label={withKeys("redo")}
-        aria-disabled="true"
-        title={`${withKeys("redo")}: ${WAITING}`}
-        onClick={(event) => event.preventDefault()}
-        className={disabledBtn}
-      >
-        <RedoIcon />
-      </button>
+      {(["undo", "redo"] as const).map((which) => {
+        const label = history[which];
+        const base = withKeys(which);
+        const available = label !== null;
+        return (
+          <button
+            key={which}
+            type="button"
+            aria-label={base}
+            aria-disabled={available ? undefined : "true"}
+            title={available ? `${which === "undo" ? "Undo" : "Redo"} "${label}" (${KEY_MAP[which].keys})` : `${base}: There's nothing to ${which}`}
+            onClick={() => {
+              if (available) (which === "undo" ? onUndo : onRedo)();
+            }}
+            className={available ? `${iconButton} cursor-pointer text-ink hover:bg-ground` : disabledBtn}
+          >
+            {which === "undo" ? <UndoIcon /> : <RedoIcon />}
+          </button>
+        );
+      })}
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
-      <span className="hidden min-w-0 truncate px-1.5 text-[13px] text-ink-muted @[640px]:block" title="Edits aren't tracked yet">
-        History: not tracked yet
+      <span
+        className="hidden min-w-0 truncate px-1.5 text-[13px] text-ink-muted @[640px]:block"
+        title={saving ? "Saving…" : (history.undo ?? "No edits yet")}
+        data-testid="history-text"
+      >
+        {saving ? "Saving…" : (history.undo ?? "No edits yet")}
       </span>
       <div className="min-w-0 flex-1" />
       <button type="button" aria-label={withKeys("zoom-out")} {...view(onZoomOut, withKeys("zoom-out"))} className={live}>

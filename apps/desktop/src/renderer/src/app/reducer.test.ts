@@ -243,5 +243,18 @@ describe("reducer", () => {
       const picker = at({ screen: "picker", account });
       expect(reducer(picker, { type: "project-changed", change: { path: "C:\p", state: "error", message: "x" } })).toBe(picker);
     });
+
+    it("a saved edit replaces the project and ends an earlier problem with the file", () => {
+      const next = makeProject({ name: "Edited", boards: [board] });
+      const edited = { type: "project-edited", project: next, path: "C:\p" } as const;
+      expect(reducer(at(canvas("old problem")), edited).view).toEqual({ ...canvas(), project: next });
+    });
+
+    it("ignores a saved edit for another project, or when none is open", () => {
+      const state = at(canvas());
+      expect(reducer(state, { type: "project-edited", project: makeProject(), path: "D:\other" })).toBe(state);
+      const picker = at({ screen: "picker", account });
+      expect(reducer(picker, { type: "project-edited", project: makeProject(), path: "C:\p" })).toBe(picker);
+    });
   });
 });

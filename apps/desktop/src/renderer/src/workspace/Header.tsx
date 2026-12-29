@@ -86,7 +86,7 @@ export function WorkspaceHeader({
       <button
         type="button"
         aria-disabled="true"
-        title="History arrives with editing"
+        title="A full list of past edits comes with the agent update. For now the toolbar shows the last edit."
         onClick={(event) => event.preventDefault()}
         className={`${control} shrink-0 cursor-not-allowed px-3 text-ink-muted opacity-60`}
       >

@@ -14,7 +14,7 @@ import { withKeys } from "./keymap.ts";
 import type { KeyId } from "./keymap.ts";
 import type { ToolId } from "./state.ts";
 
-const EDITING_NEXT = "Editing comes next";
+const EDITING_NEXT = "Drawing on the canvas comes with the next update";
 
 type Tool = {
   key: KeyId;

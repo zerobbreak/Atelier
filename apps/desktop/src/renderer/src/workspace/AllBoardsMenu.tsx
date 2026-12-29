@@ -18,6 +18,7 @@ export function AllBoardsMenu({
   openIds,
   onOpen,
   canSplit,
+  onNewBoard,
 }: {
   boards: BoardTab[];
   /** Board ids that have a tab. */
@@ -25,6 +26,8 @@ export function AllBoardsMenu({
   onOpen: (boardId: string, beside: boolean) => void;
   /** False when a second pane makes no sense (one board in the whole project). */
   canSplit: boolean;
+  /** "New board" at the foot of the menu. */
+  onNewBoard: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -212,9 +215,21 @@ export function AllBoardsMenu({
             {flat.length === 0 ? <p className="px-3 py-3 text-[13px] text-ink-muted">No board has that name.</p> : null}
           </div>
           <div className="mx-0 my-1.5 h-px bg-line" />
-          <p className="px-3 text-[12px] text-ink-muted">
-            {boards.length} {boards.length === 1 ? "board" : "boards"} · {openIds.length} in the tab bar
-          </p>
+          <div className="flex items-center justify-between gap-2 px-3">
+            <p className="min-w-0 truncate text-[12px] text-ink-muted">
+              {boards.length} {boards.length === 1 ? "board" : "boards"} · {openIds.length} in the tab bar
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                close(false);
+                onNewBoard();
+              }}
+              className={miniButton}
+            >
+              New board
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

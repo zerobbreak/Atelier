@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 import { CheckIcon, TwistyClosedIcon, TwistyOpenIcon, WarnIcon } from "../components/icons.tsx";
-import type { Check, FieldValue, Row } from "../canvas/inspect.ts";
+import type { Check, Row } from "../canvas/inspect.ts";
+import { FieldInput, TextAreaInput } from "./inputs.tsx";
+import type { CommitOutcome, FieldInputProps } from "./inputs.tsx";
 
-// The inspector's building blocks. Each field is its own small component with a clear value (and token), so the
-// editing task can swap a field's display for an input one at a time. Values show only: nothing here edits.
+// The inspector's building blocks. Each field is its own small component. They show a stored value and, given a
+// `onCommit`, edit it: the draft rules live in inputs.tsx (Enter and blur save, Escape puts the old value back).
+
+type Commit = (text: string) => Promise<CommitOutcome> | CommitOutcome;
 
 /** A section with a 32px heading that folds. */
 export function Section({
@@ -36,7 +40,10 @@ export function Section({
   );
 }
 
-/** One of the X, Y, W, H cells. `hint` is hug or fill, shown small at the right; `title` says why a cell can't be changed. */
+/**
+ * One of the X, Y, W, H cells. `hint` is hug or fill, shown small at the right. Without `onCommit` the cell can't be
+ * changed and `title` says why (layout decides where a layer sits).
+ */
 export function CellField({
   id,
   label,
@@ -45,6 +52,8 @@ export function CellField({
   from,
   title,
   note = "set by layout",
+  onCommit,
+  step,
 }: {
   id: string;
   label: string;
@@ -54,76 +63,124 @@ export function CellField({
   title?: string;
   /** What a screen reader hears when the cell can't be changed. */
   note?: string;
+  onCommit?: Commit;
+  step?: FieldInputProps["step"];
 }) {
+  const readOnly = onCommit === undefined;
   return (
-    <div
-      data-field={id}
-      title={title}
-      className="box-border flex h-8 w-[calc(50%-4px)] items-center gap-2 rounded-control border border-line bg-surface px-2 text-[13px]"
-    >
-      <span aria-hidden="true" className="w-3 text-ink-muted">
-        {label}
-      </span>
-      <span className="sr-only">{`${label}${title ? ` (${note})` : ""}`}</span>
-      <span className="font-medium">{value}</span>
-      {from ? <span className="ml-auto text-[11px] text-ink-muted">from {from}</span> : null}
-      {hint ? <span className={`${from ? "" : "ml-auto "}text-[11px] text-ink-muted`}>{hint}</span> : null}
-    </div>
-  );
-}
-
-/** The value box of a labelled row: swatch, token or raw value, an override note, and what it resolves to. */
-export function ValueBox({ value, from }: { value: FieldValue; from?: string | null }) {
-  return (
-    <div className="box-border flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control border border-line bg-surface px-2">
-      {value.swatch ? (
-        <i aria-hidden="true" data-testid="swatch" className="size-4 shrink-0 rounded border border-line" style={{ backgroundColor: value.swatch }} />
-      ) : null}
-      <span className="min-w-0 truncate font-medium" title={value.text}>
-        {value.text}
-      </span>
-      {from ? <span className="shrink-0 text-[11px] text-ink-muted">from {from}</span> : null}
-      <span className={`ml-auto shrink-0 truncate text-[12px] ${value.missing ? "text-[#B3362B]" : "text-ink-muted"}`}>
-        {value.missing ? "not in this project" : value.resolved}
-      </span>
+    <div data-field={id} title={title} className="w-[calc(50%-4px)]">
+      <FieldInput
+        label={readOnly ? `${label} (${note})` : label}
+        prefix={label}
+        stored={value}
+        readOnly={readOnly}
+        title={title}
+        from={from}
+        right={hint ?? undefined}
+        onCommit={onCommit ?? (() => true)}
+        step={step}
+        className="w-full"
+      />
     </div>
   );
 }
 
 /** A labelled row: Fill, Radius, Opacity, Border, Shadow, Style, Color and the rest of the stored styles. */
-export function ValueField({ row, right }: { row: Row; /** Replaces the resolved value at the right (the contrast ratio). */ right?: ReactNode }) {
+export function ValueField({
+  row,
+  stored,
+  onCommit,
+  options,
+  clearLabel,
+  step,
+  right,
+  placeholder,
+  label,
+}: {
+  row: Row;
+  /** The stored value as text, to edit: what was saved, not what the inspector shows for it. */
+  stored: string;
+  onCommit: Commit;
+  options?: FieldInputProps["options"];
+  clearLabel?: string;
+  step?: FieldInputProps["step"];
+  /** Replaces the resolved value at the right (the contrast ratio). */
+  right?: ReactNode;
+  placeholder?: string;
+  /** The name a screen reader gets, when the short label isn't clear enough ("Border color"). */
+  label?: string;
+}) {
   return (
-    <div data-field={row.id} className="flex min-h-9 items-center gap-2 text-[13px]">
-      <span className="w-14 shrink-0 truncate text-ink-muted" title={row.label}>
+    <div data-field={row.id} className="flex min-h-9 items-start gap-2 py-0.5 text-[13px]">
+      <span className="mt-1.5 w-14 shrink-0 truncate text-ink-muted" title={row.label}>
         {row.label}
       </span>
-      {right === undefined ? (
-        <ValueBox value={row.value} from={row.from} />
-      ) : (
-        <div className="box-border flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control border border-line bg-surface px-2">
-          {row.value.swatch ? (
-            <i aria-hidden="true" data-testid="swatch" className="size-4 shrink-0 rounded border border-line" style={{ backgroundColor: row.value.swatch }} />
-          ) : null}
-          <span className="min-w-0 truncate font-medium" title={row.value.text}>
-            {row.value.text}
-          </span>
-          {row.from ? <span className="shrink-0 text-[11px] text-ink-muted">from {row.from}</span> : null}
-          <span className="ml-auto shrink-0 text-[12px] text-ink-muted">{right}</span>
-        </div>
-      )}
+      <FieldInput
+        label={label ?? row.label}
+        stored={stored}
+        onCommit={onCommit}
+        options={options}
+        clearLabel={clearLabel}
+        step={step}
+        swatch={row.value.swatch}
+        from={row.from}
+        missing={row.value.missing}
+        placeholder={placeholder}
+        right={right !== undefined ? right : row.value.missing ? "not in this project" : row.value.resolved}
+      />
     </div>
   );
 }
 
-/** The text's own words. */
-export function TextContentField({ content }: { content: string }) {
+/** The text's own words, exactly as stored. */
+export function TextContentField({
+  content,
+  onCommit,
+  inputRef,
+}: {
+  content: string;
+  onCommit: Commit;
+  inputRef?: React.Ref<HTMLTextAreaElement>;
+}) {
   return (
     <div data-field="content" className="flex min-h-9 items-start gap-2 py-0.5 text-[13px]">
       <span className="mt-1.5 w-14 shrink-0 text-ink-muted">Content</span>
-      <div className="box-border min-h-8 min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1.5 break-words whitespace-pre-wrap">
-        {content === "" ? <span className="text-ink-muted">No text</span> : content}
-      </div>
+      <TextAreaInput label="Text content" stored={content} onCommit={onCommit} placeholder="No text" inputRef={inputRef} />
     </div>
+  );
+}
+
+/** A choice from a short list, saved as soon as it is picked. */
+export function SelectField({
+  id,
+  label,
+  value,
+  choices,
+  onPick,
+  className,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  choices: { value: string; label: string }[];
+  onPick: (value: string) => void;
+  className?: string;
+}) {
+  return (
+    <label data-field={id} className={`flex min-w-0 flex-col gap-0.5 text-[12px] text-ink-muted ${className ?? "flex-1"}`}>
+      <span>{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onPick(event.target.value)}
+        className="box-border h-8 w-full min-w-0 cursor-pointer rounded-control border border-line bg-surface px-1.5 text-[13px] font-medium text-ink"
+      >
+        {choices.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

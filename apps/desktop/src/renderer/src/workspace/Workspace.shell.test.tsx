@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, BoardKind, Node, Project } from "@atelier/schema";
 import { installApi, makeProject } from "../test-utils.ts";
-import { Workspace } from "./Workspace.tsx";
+import { EditableWorkspace } from "./test-harness.tsx";
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -51,8 +51,8 @@ const projectOf = (list: Board[] = boards): Project => makeProject({ boards: lis
 function mount(project = projectOf(), boardId = "scr") {
   const onFocusBoard = vi.fn();
   const base = { project, account, boardId, issue: null as string | null, onSwitch: vi.fn(), onBack: vi.fn(), onFocusBoard };
-  const view = render(<Workspace {...base} />);
-  return { ...view, base, update: (next: Partial<typeof base>) => view.rerender(<Workspace {...base} {...next} />) };
+  const view = render(<EditableWorkspace {...base} />);
+  return { ...view, base, update: (next: Partial<typeof base>) => view.rerender(<EditableWorkspace {...base} {...next} />) };
 }
 
 const element = (id: string) => {
@@ -555,26 +555,29 @@ describe("controls that don't work yet", () => {
     for (const name of [/^Undo/, /^Redo/]) {
       const button = within(toolbar()).getByRole("button", { name });
       expect(button).toHaveAttribute("aria-disabled", "true");
-      expect(button.getAttribute("title")).toMatch(/Editing comes next/);
+      expect(button.getAttribute("title")).toMatch(/There's nothing to (undo|redo)/);
     }
     expect(screen.getByRole("button", { name: "History" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: "History" }).getAttribute("title")).toMatch(/editing/);
+    expect(screen.getByRole("button", { name: "History" }).getAttribute("title")).toMatch(/agent update/);
   });
 
-  it("the + menu lists new boards, each disabled with the reason", async () => {
+  it("the + menu lists each kind of new board, and choosing one opens the New board dialog", async () => {
     installApi();
     mount();
     const u = userEvent.setup();
     await u.click(screen.getByRole("button", { name: "New board" }));
     const items = screen.getAllByRole("menuitem");
-    expect(items.length).toBeGreaterThan(0);
-    for (const item of items) {
-      expect(item).toHaveAttribute("aria-disabled", "true");
-      expect(item.getAttribute("title")).toMatch(/editing/);
-    }
-    await u.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New board" })).toHaveFocus();
+    expect(items.map((i) => i.textContent)).toEqual([
+      "New screens board",
+      "New components board",
+      "New research board",
+      "New flow board",
+      "New handoff board",
+    ]);
+    for (const item of items) expect(item).not.toHaveAttribute("aria-disabled", "true");
+    await u.click(items[3]!);
+    const dialog = await screen.findByRole("dialog", { name: "New board" });
+    expect(within(dialog).getByLabelText("Kind")).toHaveValue("flow");
   });
 
   it("the rail marks Boards and chat as current, Home goes to Project home, and the rest say why they are off", async () => {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { AuthStatus } from "../../../shared/ipc.ts";
+import type { AuthStatus, EditResult } from "../../../shared/ipc.ts";
 import { ProjectHome } from "../screens/ProjectHome.tsx";
 import { ProjectPicker } from "../screens/ProjectPicker.tsx";
 import { SignIn } from "../screens/SignIn.tsx";
+import { SeqGate } from "../workspace/ordering.ts";
 import { Workspace } from "../workspace/Workspace.tsx";
 import { userMessage } from "../lib/userMessage.ts";
 import { initialState, reducer } from "./reducer.ts";
@@ -17,6 +18,8 @@ export function App() {
   const started = useRef(false);
   const loginInFlight = useRef(false);
   const checkInFlight = useRef(false);
+  // Everything main reports about the open project is numbered; anything older than what was applied is dropped.
+  const gate = useRef(new SeqGate());
 
   // One status call at startup, even under StrictMode's double effect (the ref survives the re-run).
   useEffect(() => {
@@ -38,8 +41,10 @@ export function App() {
     const path = watchedPath;
     let active = true;
     let sawEvent = false;
-    const apply = (change: Extract<AppAction, { type: "project-changed" }>["change"]) =>
-      dispatch({ type: "project-changed", change });
+    gate.current.reset(path);
+    const apply = (change: Extract<AppAction, { type: "project-changed" }>["change"]) => {
+      if (gate.current.accept(change.path, change.seq)) dispatch({ type: "project-changed", change });
+    };
     const unsubscribe = window.atelier.projects.onChanged((change) => {
       if (!active) return;
       sawEvent = true;
@@ -60,6 +65,13 @@ export function App() {
       void window.atelier.projects.unwatch().catch(() => undefined);
     };
   }, [watchedPath]);
+
+  // A save, undo or redo finished in the workspace. False when something newer was already applied.
+  const onEdited = useCallback((path: string, result: EditResult): boolean => {
+    if (!gate.current.accept(path, result.seq)) return false;
+    dispatch({ type: "project-edited", project: result.project, path });
+    return true;
+  }, []);
 
   const login = useCallback(async () => {
     if (loginInFlight.current) return;
@@ -159,6 +171,8 @@ export function App() {
           project={view.project}
           account={view.account}
           boardId={view.boardId}
+          path={view.path}
+          onEdited={onEdited}
           issue={view.issue}
           onSwitch={() => dispatch({ type: "switch-project" })}
           onBack={() => dispatch({ type: "close-board" })}

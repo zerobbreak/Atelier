@@ -30,6 +30,8 @@ export type AppAction =
   | { type: "project-opened"; project: Project; path: string }
   /** A save finished. Applied only if that project is still the one on screen. */
   | { type: "project-updated"; project: Project; path: string }
+  /** An edit, undo or redo in the workspace was saved: that file is good, so any earlier problem with it is over. */
+  | { type: "project-edited"; project: Project; path: string }
   | { type: "switch-project" }
   /** From Project home: show one of the project's boards. Ignored if the board isn't in the project. */
   | { type: "open-board"; boardId: string }
@@ -61,6 +63,9 @@ function projectView(view: View, action: AppAction): View {
   }
   if (action.type === "project-updated" && isOpenProject(view) && view.path === action.path) {
     return { ...view, project: action.project };
+  }
+  if (action.type === "project-edited" && isOpenProject(view) && view.path === action.path) {
+    return { ...view, project: action.project, issue: null };
   }
   if (action.type === "switch-project" && isOpenProject(view)) {
     return { screen: "picker", account: view.account };
@@ -110,6 +115,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
     case "project-opened":
     case "project-updated":
+    case "project-edited":
     case "switch-project":
     case "open-board":
     case "close-board":

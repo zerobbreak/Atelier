@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Node, Project } from "@atelier/schema";
 import { installApi, makeProject } from "../test-utils.ts";
 import { describeIssue, isColour, plain } from "../canvas/plain.ts";
-import { Workspace } from "./Workspace.tsx";
+import { EditableWorkspace } from "./test-harness.tsx";
+import type { HarnessProps } from "./test-harness.tsx";
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -58,7 +59,7 @@ function sampleBoard(overrides: Partial<Board> = {}): Board {
 
 const projectWith = (board: Board): Project => makeProject({ boards: [board], brain: { ...makeProject().brain, tokens } });
 
-function mount(project: Project, props: Partial<Parameters<typeof Workspace>[0]> = {}, strict = false) {
+function mount(project: Project, props: Partial<HarnessProps> = {}, strict = false) {
   const base = {
     project,
     account,
@@ -69,7 +70,7 @@ function mount(project: Project, props: Partial<Parameters<typeof Workspace>[0]>
     onFocusBoard: vi.fn(),
     ...props,
   };
-  const tree = (p: typeof base) => (strict ? <StrictMode><Workspace {...p} /></StrictMode> : <Workspace {...p} />);
+  const tree = (p: typeof base) => (strict ? <StrictMode><EditableWorkspace {...p} /></StrictMode> : <EditableWorkspace {...p} />);
   const view = render(tree(base));
   return { ...view, base, update: (next: Partial<typeof base>) => view.rerender(tree({ ...base, ...next })) };
 }
@@ -88,6 +89,12 @@ const field = (id: string) => {
   const el = inspector().querySelector(`[data-field="${id}"]`);
   if (!el) throw new Error(`no field ${id} in the inspector`);
   return el as HTMLElement;
+};
+/** What a field of the inspector shows in its input box. */
+const fieldInput = (id: string) => {
+  const input = field(id).querySelector("input, textarea");
+  if (!input) throw new Error(`field ${id} has no input`);
+  return input as HTMLInputElement;
 };
 const tree = () => screen.getByRole("tree", { name: "Layers of Screens" });
 /** Where React Flow has put the view: flow origin on screen, and the zoom. */
@@ -330,8 +337,8 @@ describe("the outline", () => {
     mockRects({ title: { left: 140, top: 180, width: 220, height: 40 } });
     mount(projectWith(sampleBoard()));
     click(element("title"));
-    await waitFor(() => expect(field("w")).toHaveTextContent("220"));
-    expect(field("h")).toHaveTextContent("40");
+    await waitFor(() => expect(fieldInput("w")).toHaveValue("220"));
+    expect(fieldInput("h")).toHaveValue("40");
   });
 
   it("keeps the line 2 screen pixels and the size in design pixels after zooming", async () => {
@@ -356,8 +363,8 @@ describe("the outline", () => {
       expect(parseFloat(box.style.width)).toBeCloseTo(220, 1);
       expect(parseFloat(box.style.outline) * z).toBeCloseTo(2, 1);
     });
-    expect(field("w")).toHaveTextContent("220");
-    expect(field("h")).toHaveTextContent("40");
+    expect(fieldInput("w")).toHaveValue("220");
+    expect(fieldInput("h")).toHaveValue("40");
   });
 
   it("is measured again after a reload moves things, and after a theme change", async () => {
@@ -503,18 +510,19 @@ describe("the inspector's details", () => {
     await userEvent.setup().click(within(inspector()).getByRole("button", { name: /^Home/ }));
     const panel = within(inspector());
     const fill = field("fill");
-    expect(fill).toHaveTextContent("color/brand");
+    expect(fieldInput("fill")).toHaveValue("color/brand");
     expect(fill).toHaveTextContent("#3355FF");
     expect(within(fill).getByTestId("swatch")).toHaveStyle({ backgroundColor: "#3355ff" });
     const problems = panel.getByRole("group", { name: "Problems" });
     expect(within(problems).getByText(/"position" isn't a style Atelier draws/)).toBeInTheDocument();
     expect(within(problems).getByText(/names a token this project doesn't have/)).toBeInTheDocument();
     // Size and layout as stored.
-    expect(field("w")).toHaveTextContent("400");
-    expect(field("h")).toHaveTextContent("300");
+    expect(fieldInput("w")).toHaveValue("400");
+    expect(fieldInput("h")).toHaveValue("300");
     const auto = field("auto-layout");
-    expect(auto).toHaveTextContent(/column/i);
-    expect(auto).toHaveTextContent(/Gap 8/); // space.2, resolved
+    expect(within(auto).getByLabelText("Direction")).toHaveValue("column");
+    expect(within(auto.querySelector('[data-field="layout-gap"]') as HTMLElement).getByRole("combobox")).toHaveValue("space/2");
+    expect(auto).toHaveTextContent("8"); // space.2, resolved
   });
 
   it("shows component, accessibility and states without ever using a11y.role as a role", async () => {

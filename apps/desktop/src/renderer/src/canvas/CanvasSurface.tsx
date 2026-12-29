@@ -54,6 +54,8 @@ type SurfaceProps = {
   label?: string;
   /** Focus mode (both panels collapsed): the quick bar shows above the selection; its button opens the inspector. */
   focusMode?: { onOpenInspector: () => void } | null;
+  /** An artboard is selected: the arrow keys move it (the workspace's key handler does that), so they don't pan the view. */
+  holdArrows?: boolean;
 };
 
 const DOT = "#e4e0d5";
@@ -106,6 +108,7 @@ function Surface({
   onActivate,
   label = "Board canvas",
   focusMode = null,
+  holdArrows = false,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -292,6 +295,7 @@ function Surface({
   // With the canvas itself focused: arrows pan, + and - zoom, 0 fits everything.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (holdArrows && event.key.startsWith("Arrow")) return;
     const duration = viewDuration();
     const pan = (dx: number, dy: number) => {
       setAuto(false);

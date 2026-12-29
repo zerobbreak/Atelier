@@ -134,6 +134,7 @@ export function Pane({
           onActivate={activate}
           label={`Canvas: ${title}`}
           focusMode={focusMode}
+          holdArrows={located !== null && located.ancestors.length === 0}
         />
       )}
     </section>
