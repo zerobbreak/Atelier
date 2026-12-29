@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Board, Node } from "@atelier/schema";
+import type { Board, ComponentInfo, ComponentInstance, Node } from "@atelier/schema";
 import { describeValue, inspect, slashForm } from "../canvas/inspect.ts";
 import type { Inspection, Row } from "../canvas/inspect.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import { clip, plain } from "../canvas/plain.ts";
 import { describeIssue } from "../canvas/plain.ts";
-import { breakpointFor } from "../canvas/render/index.ts";
+import { breakpointFor, describeInstance } from "../canvas/render/index.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
 import { labelFor, selectionFor } from "../canvas/selection.ts";
 import type { Located, Selection } from "../canvas/selection.ts";
@@ -34,7 +34,11 @@ import {
 import type { FieldResult, StyleKind } from "./fieldOps.ts";
 import { FieldInput, stepNumberText, useDraft } from "./inputs.tsx";
 import type { CommitOutcome } from "./inputs.tsx";
+import { InstanceSection, StateNote, UsedByBlock, VariantProperties } from "./ComponentInspector.tsx";
+import { detachOps, variantOps } from "./componentOps.ts";
+import { componentPicks, isKnownState, stateForVariant } from "./componentView.ts";
 import { useCollapsedSections } from "./sections.ts";
+import { boardWithStateView, stateOps, stateView, stateWord } from "./stateOps.ts";
 import { tokenOptions } from "./tokenOptions.ts";
 import { EditRefused } from "./useEditing.ts";
 import type { SendBoardOperations } from "./useEditing.ts";
@@ -54,7 +58,8 @@ export type InspectorPanelProps = {
   ctx: RenderContext;
   /** What the selected element measured as drawn, in design pixels; null when nothing is selected or not measured yet. */
   measured: MeasuredSize | null;
-  onSelect: (selection: Selection) => void;
+  /** `keepFocus` leaves the keyboard where it is (a picker in the panel), instead of moving it to the heading. */
+  onSelect: (selection: Selection, keepFocus?: boolean) => void;
   onClear: () => void;
   focusToken: number;
   /** How many layers the board has, for the overview shown when nothing is selected. */
@@ -65,6 +70,10 @@ export type InspectorPanelProps = {
   canUndo: boolean;
   focusRequest?: { kind: "name" | "content"; n: number } | null;
   onFocusRequestHandled?: () => void;
+  /** The instances of a component, for "Used by". Without it the section says nothing is known. */
+  usageOf?: (component: ComponentInfo) => readonly ComponentInstance[];
+  /** Shows a component on its own board. */
+  onGoToComponent?: (component: ComponentInfo) => void;
 };
 
 const MAX_LIST = 100;
@@ -302,6 +311,8 @@ export function InspectorPanel({
   canUndo,
   focusRequest,
   onFocusRequestHandled,
+  usageOf,
+  onGoToComponent,
 }: InspectorPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
@@ -310,7 +321,13 @@ export function InspectorPanel({
   useEffect(() => {
     if (focusToken > 0) heading.current?.focus({ preventScroll: true });
   }, [focusToken]);
-  const info = useMemo(() => (located ? inspect(located, ctx, measured) : null), [located, ctx, measured]);
+  // A selected state cell is shown as that state draws the variant, so the inspector reads what the person sees.
+  const stateName = located?.state ?? null;
+  const shown = useMemo<Located | null>(() => {
+    if (located === null || stateName === null) return located;
+    return { ...located, node: stateView(located.node, breakpointFor(located.artboard), stateName) };
+  }, [located, stateName]);
+  const info = useMemo(() => (shown ? inspect(shown, ctx, measured) : null), [shown, ctx, measured]);
   const boardRef = useRef(board);
   boardRef.current = board;
 
@@ -323,7 +340,8 @@ export function InspectorPanel({
       setRenaming(true);
       return void onFocusRequestHandled?.();
     }
-    if (collapsed.has("text")) return void toggle("text");
+    const holder = info?.isInstance === true ? "component" : "text"; // an instance's words are its Label
+    if (collapsed.has(holder)) return void toggle(holder);
     const field = contentRef.current;
     if (field === null) return void onFocusRequestHandled?.();
     field.focus({ preventScroll: false });
@@ -331,25 +349,44 @@ export function InspectorPanel({
     onFocusRequestHandled?.();
   }, [requested, located, collapsed]);
 
-  if (located === null || info === null) {
+  if (located === null || shown === null || info === null) {
     return <BoardOverview board={board} artboards={artboards} layerCount={layerCount} headingRef={heading} onSelect={onSelect} />;
   }
 
   const nodeId = located.node.id;
-  const rawNode = located.node;
+  const rawNode = shown.node;
   const bp = breakpointFor(located.artboard);
   const tokens = ctx.tokens;
+  const onComponents = board.kind === "components";
+  const picks = onComponents ? componentPicks(ctx.components, located) : null;
+  const draw = info.isInstance ? describeInstance(located.node, ctx, located.artboard) : null;
+  const plan = info.isInstance && ctx.components !== undefined ? detachOps(board, ctx.components, nodeId) : null;
+  const detachReason = plan === null ? "There are no components in this project to copy from" : plan.ok ? null : plan.reason;
+  const goTo = (index: number | null, state: string) => {
+    if (picks === null || index === null) return;
+    const variant = picks.component.variants[index];
+    if (variant === undefined) return;
+    const wanted = isKnownState(state) ? state : null;
+    const to = selectionFor(artboards, located.artboardIndex, variant.node, stateForVariant(variant.node, wanted));
+    if (to !== null) onSelect(to, true);
+  };
 
   /** A commit function for one field: checks what was typed against the board as it is, then saves it as an edit. */
   const make =
     (build: (b: Board, text: string) => FieldResult) =>
     async (text: string): Promise<CommitOutcome> => {
-      const pre = build(boardRef.current, text);
+      const built = (b: Board): FieldResult => {
+        if (stateName === null) return build(b, text);
+        // The field reads the variant as the state draws it; what it changes is saved as one change to `states`.
+        const made = build(boardWithStateView(b, nodeId, bp, stateName), text);
+        return made.ok ? stateOps(b, nodeId, stateName, made.ops, bp) : made;
+      };
+      const pre = built(boardRef.current);
       if (!pre.ok) return pre.reason;
       if (pre.ops.length === 0) return true;
       const boardId = boardRef.current.id;
       return send(boardId, (b) => {
-        const r = build(b, text);
+        const r = built(b);
         if (!r.ok) throw new EditRefused(r.reason);
         return r.ops;
       });
@@ -368,7 +405,7 @@ export function InspectorPanel({
   );
   const { layout } = info;
   const hasRecent = recentEdits !== null && recentEdits !== undefined && recentEdits !== false;
-  const fieldsKey = `${board.id}\u0000${nodeId}\u0000${located.artboardIndex}`;
+  const fieldsKey = `${board.id}\u0000${nodeId}\u0000${located.artboardIndex}\u0000${stateName ?? ""}`;
 
   // ---- appearance: always the same rows for a part that has a fill (fill, radius, opacity, border, shadow) ----
   const rowOf = (id: string, label: string) => info.appearance.find((r) => r.id === id) ?? bareRow(id, label);
@@ -381,7 +418,7 @@ export function InspectorPanel({
         row={row}
         stored={storedText(now.value, kind)}
         onCommit={style(property, kind)}
-        placeholder={kind === "opacity" ? "100%" : kind === "radius" ? "0" : "None"}
+        placeholder={info.isInstance ? "From component" : kind === "opacity" ? "100%" : kind === "radius" ? "0" : "None"}
         {...extra}
       />
     );
@@ -408,6 +445,12 @@ export function InspectorPanel({
     });
   const size = (axis: "w" | "h") => make((b, text) => sizeOps(b, nodeId, axis, text));
   const content = readText(rawNode, bp).value;
+  const sameEverywhere = (what: string) => (): CommitOutcome => `${what} is the same in every state. Change it on Default.`;
+  // A variant says which component it belongs to and which state is selected.
+  const isVariant = picks !== null && picks.variantIndex !== null && picks.component.variants[picks.variantIndex]?.node.id === nodeId;
+  const subtitle = isVariant && picks !== null ? `${plain(picks.component.name, 60)} · ${stateName === null ? "Default" : stateWord(stateName)}` : info.subtitle;
+  const onDefault = stateName === null ? undefined : () => goTo(picks?.variantIndex ?? null, "");
+  const variantName = picks !== null && picks.variantIndex !== null ? String(picks.component.variants[picks.variantIndex]?.name ?? "") : labelFor(located.node);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -421,22 +464,67 @@ export function InspectorPanel({
               headingRef={heading}
               editing={renaming}
               setEditing={setRenaming}
-              commit={make((b, text) => nameOps(b, nodeId, text))}
+              commit={stateName === null ? make((b, text) => nameOps(b, nodeId, text)) : sameEverywhere("The name")}
             />
-            <p className="truncate text-[12px] text-ink-muted" title={info.subtitle}>
-              {info.subtitle}
+            <p className="truncate text-[12px] text-ink-muted" title={subtitle}>
+              {subtitle}
             </p>
           </div>
           {info.isInstance ? (
             <button
               type="button"
-              aria-disabled="true"
-              title="Detaching an instance arrives with component editing"
-              className="h-8 shrink-0 cursor-not-allowed rounded-control px-2 text-[13px] font-medium text-ink opacity-60"
+              aria-disabled={detachReason === null ? undefined : "true"}
+              title={detachReason ?? "Replace this instance by a plain copy of the component, so it can change on its own"}
+              onClick={() => {
+                if (detachReason !== null || plan === null || !plan.ok || ctx.components === undefined) return;
+                const components = ctx.components;
+                void send(
+                  board.id,
+                  (b) => {
+                    const r = detachOps(b, components, nodeId);
+                    if (!r.ok) throw new EditRefused(r.reason);
+                    return r.ops;
+                  },
+                  { select: plan.select },
+                );
+              }}
+              className={`h-8 shrink-0 rounded-control px-2 text-[13px] font-medium text-ink ${detachReason === null ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed opacity-60"}`}
             >
               Detach
             </button>
           ) : null}
+        </div>
+
+        {stateName !== null ? <StateNote state={stateName} variant={variantName} onDefault={onDefault} /> : null}
+        {picks !== null
+          ? section("variant-properties", "Variant properties", <VariantProperties picks={picks} onState={(v) => goTo(picks.variantIndex, v)} onSize={(i) => goTo(i, picks.state ?? "")} />)
+          : null}
+
+        <div key={`component:${fieldsKey}`}>
+        {info.component
+          ? section(
+              "component",
+              "Component",
+              <>
+                <InstanceSection
+                  refName={info.component.ref}
+                  wantedVariant={info.component.variant}
+                  draw={draw}
+                  label={content}
+                  labelRef={contentRef}
+                  onLabel={stateName === null ? make((b, text) => textOps(b, nodeId, text)) : sameEverywhere("The label")}
+                  onVariant={(name) => void make((b) => variantOps(b, nodeId, name))("")}
+                  onGoTo={onGoToComponent}
+                />
+                {info.component.props !== "none" ? (
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pb-2 text-[13px]">
+                    <dt className="text-ink-muted">Props</dt>
+                    <dd className="min-w-0 font-mono text-[12px] break-words">{info.component.props}</dd>
+                  </dl>
+                ) : null}
+              </>,
+            )
+          : null}
         </div>
 
         <div key={fieldsKey}>
@@ -500,9 +588,10 @@ export function InspectorPanel({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => layoutPatch(null)}
-                      title="Take auto layout off"
-                      className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink hover:bg-ground"
+                      aria-disabled={stateName === null ? undefined : "true"}
+                      onClick={() => stateName === null && layoutPatch(null)}
+                      title={stateName === null ? "Take auto layout off" : "A state can't take auto layout off. Do it on Default: it is the same in every state."}
+                      className={`h-8 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink ${stateName === null ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed opacity-60"}`}
                     >
                       Remove
                     </button>
@@ -577,7 +666,7 @@ export function InspectorPanel({
 
           {section(
             "appearance",
-            "Appearance",
+            onComponents ? "Tokens" : "Appearance",
             isTextNode && info.appearance.length === 0 ? (
               <>
                 {styleRow("opacity", "Opacity", "opacity", "opacity", { step: percentStep })}
@@ -606,7 +695,7 @@ export function InspectorPanel({
                       onCommit={style(key, key === "borderColor" ? "color" : "raw")}
                       options={key === "borderColor" ? colorOptions : undefined}
                       clearLabel={key === "borderColor" ? "None" : undefined}
-                      placeholder="None"
+                      placeholder={info.isInstance ? "From component" : "None"}
                     />
                   );
                 })}
@@ -615,12 +704,13 @@ export function InspectorPanel({
             ),
           )}
 
-          {info.text
+          {/* An instance has no text of its own: its words are the Label above, its type and colour are the component's. */}
+          {info.text && !info.isInstance
             ? section(
                 "text",
                 "Text",
                 <>
-                  <TextContentField content={content} onCommit={make((b, text) => textOps(b, nodeId, text))} inputRef={contentRef} />
+                  <TextContentField content={content} onCommit={stateName === null ? make((b, text) => textOps(b, nodeId, text)) : sameEverywhere("The text")} inputRef={contentRef} />
                   {(() => {
                     const font = readStyle(rawNode, bp, "font");
                     const row = info.text!.style ?? bareRow("type-style", "Style");
@@ -673,28 +763,13 @@ export function InspectorPanel({
                       label={row.label}
                       stored={storedText(readStyle(rawNode, bp, property).value, "raw")}
                       onCommit={style(property, "raw")}
-                      placeholder="None"
+                      placeholder={info.isInstance ? "From component" : "None"}
                     />
                   );
                 }),
               )
             : null}
         </div>
-
-        {info.component
-          ? section(
-              "component",
-              "Component",
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pb-2 text-[13px]">
-                <dt className="text-ink-muted">Ref</dt>
-                <dd className="min-w-0 break-words">{info.component.ref}</dd>
-                <dt className="text-ink-muted">Variant</dt>
-                <dd className="min-w-0 break-words">{info.component.variant}</dd>
-                <dt className="text-ink-muted">Props</dt>
-                <dd className="min-w-0 font-mono text-[12px] break-words">{info.component.props}</dd>
-              </dl>,
-            )
-          : null}
 
         {info.states
           ? section(
@@ -724,6 +799,10 @@ export function InspectorPanel({
             )
           : null}
 
+        {picks !== null
+          ? section("used-by", "Used by", usageOf ? <UsedByBlock instances={usageOf(picks.component)} /> : <p className="pb-2 text-[12px] text-ink-muted">Usage isn't known here.</p>)
+          : null}
+
         {hasRecent ? section("recent-edits", "Recent edits on this element", recentEdits) : null}
 
         {section(
@@ -743,10 +822,11 @@ export function InspectorPanel({
         {section(
           "problems",
           "Problems",
-          info.issues.length === 0 ? (
+          info.issues.length === 0 && !(draw !== null && !draw.ok) ? (
             <p className="pb-2 text-[12px] text-ink-muted">Nothing was left out.</p>
           ) : (
             <ul className="flex list-disc flex-col gap-1.5 pb-2 pl-4 text-[13px]">
+              {draw !== null && !draw.ok ? <li data-testid="instance-problem-item">{draw.reason}</li> : null}
               {info.issues.slice(0, MAX_LIST).map((issue, i) => (
                 <li key={i}>{describeIssue(issue)}</li>
               ))}

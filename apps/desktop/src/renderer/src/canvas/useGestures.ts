@@ -325,6 +325,8 @@ export function useGestures(args: GestureArgs): Gestures {
     if (!target.closest(`[${BODY_ATTR}]`)) return;
     const hit = hitNode(target, a.artboards);
     if (!hit || typeof hit.node.id !== "string") return;
+    // A state's cell on a variant sheet is a copy: it can be chosen, not dragged.
+    if (hit.state !== undefined) return;
     owned.current = true;
     if (hit.node === a.artboards[hit.index]) {
       begin({ ...common(event), kind: "artboard", nodeId: hit.node.id, index: hit.index, startPlace: a.placements[hit.index] ?? { x: 0, y: 0 } });

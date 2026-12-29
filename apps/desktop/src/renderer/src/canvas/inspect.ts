@@ -356,7 +356,8 @@ export function inspect(located: Located, ctx: RenderContext, measuredIn: Measur
 
   // Checks, only from what was really drawn
   const checks: Check[] = [];
-  if (contrastCheck !== null) checks.push(contrastCheck);
+  // An instance's colours come from its component, so what the instance itself says about them proves nothing.
+  if (contrastCheck !== null && kind !== "component") checks.push(contrastCheck);
   const interactive = looksInteractive(node);
   if (interactive) {
     checks.push(describeTarget(checkTarget(measured?.w ?? null, measured?.h ?? null)));

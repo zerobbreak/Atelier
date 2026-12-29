@@ -27,6 +27,7 @@ export function SelectionOverlay({
   quick,
   onOpenInspector,
   previewBox = null,
+  hideDistance = false,
   onHandleDown,
   onAsk,
   askReason,
@@ -37,6 +38,8 @@ export function SelectionOverlay({
   onOpenInspector: () => void;
   /** While a resize is under way: where the selection would be (canvas units). The handles and the size chip follow it. */
   previewBox?: { x: number; y: number; w: number; h: number } | null;
+  /** Leaves out the distance to the artboard's edge, where that is the view's doing and not the design's. */
+  hideDistance?: boolean;
   /** A press on a handle starts a resize. Without it the handles are only drawn. */
   onHandleDown?: (handle: Handle, event: React.PointerEvent<HTMLElement>) => void;
   /** The sparkle in the quick bar: asks an agent about the selection. Without it the button is off. */
@@ -66,7 +69,7 @@ export function SelectionOverlay({
   const label = `${Math.round(shownBox.w)} × ${Math.round(shownBox.h)}`;
   const chip: Size = chipSize ?? { w: 64, h: 20 };
   const sizeAt = placeSizeChip(box, chip, pane);
-  const distance = drawn.isArtboard || previewBox ? null : placeDistance(box, artboard, { w: 28, h: 20 }, pane);
+  const distance = drawn.isArtboard || previewBox || hideDistance ? null : placeDistance(box, artboard, { w: 28, h: 20 }, pane);
   const distanceLabel = String(Math.round(drawn.box.x - drawn.artboard.x));
   const bar: Size = barSize ?? { w: 360, h: 44 };
   const barAt = quick ? placeQuickBar(box, bar, pane, 20) : null;

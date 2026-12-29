@@ -274,7 +274,7 @@ describe("the inspector", () => {
     click(element("cta"));
     const detach = screen.getByRole("button", { name: "Detach" });
     expect(detach).toHaveAttribute("aria-disabled", "true");
-    expect(detach.getAttribute("title")).toMatch(/component editing/);
+    expect(detach.getAttribute("title")).toMatch(/component/i);
   });
 
   it("remembers which sections are folded, between selections and after a reload", async () => {

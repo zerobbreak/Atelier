@@ -90,7 +90,12 @@ export function boardWithSuggestions(project: Project, list: readonly AgentSugge
 }
 
 /** Up to three starting points for the text field, by what is selected. They only fill the field in. */
-export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean): string[] {
+export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string): string[] {
+  if (boardKind === "components") {
+    if (node === null) return ["Check every variant", "Review the states", "Use brand tokens"];
+    if (isArtboard) return ["Check the sizes", "Review the states", "Use brand tokens"];
+    if (node.type === "frame") return ["Check contrast", "Review the states", "Use brand tokens"];
+  }
   if (node === null) return ["Review this board", "Even out spacing", "Check colours"];
   if (isArtboard) return ["Review spacing", "Check contrast", "Use brand tokens"];
   if (node.type === "text") return ["Make it shorter", "Make it friendlier", "Make it clearer"];

@@ -1,11 +1,16 @@
 import type { CSSProperties } from "react";
 import { resolveStyle } from "@atelier/schema";
-import type { Node, ResolvedStyle, StyleIssue, Theme, Tokens } from "@atelier/schema";
+import type { ComponentIndex, Node, ResolvedStyle, StyleIssue, Theme, Tokens } from "@atelier/schema";
 import { layoutStyle, sizeStyle } from "./layout.ts";
 import type { ParentInfo } from "./layout.ts";
 import { isRecord } from "./responsive.ts";
 
-export type RenderContext = { tokens: Tokens; theme: Theme };
+/**
+ * What an artboard needs to be drawn. `components` is the project's component index, built once per project change:
+ * with it an instance draws the real component and a components artboard may be drawn as a variant sheet. Without it
+ * (a plain tree with no project behind it) an instance stays a labelled box.
+ */
+export type RenderContext = { tokens: Tokens; theme: Theme; components?: ComponentIndex };
 
 export const ROOT_COLORS = {
   light: { color: "#1d1c19", background: "#ffffff" },

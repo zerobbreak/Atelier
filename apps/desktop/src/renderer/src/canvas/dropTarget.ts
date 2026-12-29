@@ -81,6 +81,8 @@ export function resolveDrop(target: EventTarget | null, point: Point, artboards:
     BORDER_EDGE_PX,
   );
   const frame = chain[at]!;
+  // A variant sheet is a view: the drawn cells are not its children in order, so nothing is placed in it by pointer.
+  if (frame.el.hasAttribute("data-sheet")) return null;
   const { boxes, stored } = childBoxes(frame.el, frame.node);
   // The layout that is drawn: a responsive override for the artboard's width counts.
   const shown = effectiveNode(frame.node, breakpointFor(frame.artboard));

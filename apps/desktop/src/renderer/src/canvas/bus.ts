@@ -40,3 +40,12 @@ export function findRenderedElement(body: Element | null, domId: string): HTMLEl
   }
   return null;
 }
+
+/** The drawn copy for one state of a variant on a variant sheet, matched by comparing strings, never by selector. */
+export function findRenderedCell(body: Element | null, variantId: string, state: string): HTMLElement | null {
+  if (body === null || variantId === "") return null;
+  for (const element of body.querySelectorAll<HTMLElement>("[data-sheet-state]")) {
+    if (element.getAttribute("data-sheet-state") === state && element.getAttribute("data-sheet-cell") === variantId) return element;
+  }
+  return null;
+}

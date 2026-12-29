@@ -83,7 +83,7 @@ export const visibleBoardIds = (state: WorkspaceState): string[] =>
   state.layout === "split" && state.panes[1] !== null ? [state.panes[0], state.panes[1]] : [state.panes[0]];
 
 export const sameSelection = (a: Selection | null, b: Selection | null): boolean =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.artboardId === b.artboardId && a.artboardIndex === b.artboardIndex);
+  a === b || (a !== null && b !== null && a.id === b.id && a.artboardId === b.artboardId && a.artboardIndex === b.artboardIndex && a.state === b.state);
 
 const withTab = (tabs: string[], id: string): string[] => (tabs.includes(id) ? tabs : [...tabs, id]);
 

@@ -130,10 +130,13 @@ export function LeftPanel({
   );
 }
 
-export type InspectorTab = "design" | "suggested";
+export type InspectorTab = "design" | "usage" | "suggested";
 
 /** What the Suggested tab shows. B9 fills it; until then the tab says so and has no count. */
 export type SuggestedSlot = { count: number; content: ReactNode };
+
+/** The Usage tab of a Components board: the instances of the selected component. Only that board has the tab. */
+export type UsageSlot = { count: number; content: ReactNode };
 
 /**
  * The inspector's frame, 328px and full height below the header: a 40px tab row and the slot below it. Prototype is
@@ -144,12 +147,15 @@ export function InspectorFrame({
   tab,
   onTab,
   suggested,
+  usage,
   children,
 }: {
   onCollapse: () => void;
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
   suggested?: SuggestedSlot;
+  /** Given on a Components board: the tabs are then Properties, Usage and Suggested (there is no Prototype there). */
+  usage?: UsageSlot;
   children: ReactNode;
 }) {
   const keys = KEY_MAP["inspector-panel"].keys;
@@ -170,18 +176,33 @@ export function InspectorFrame({
             onClick={() => onTab("design")}
             className={`${tabBase} ${tab === "design" ? tabOn : tabOff}`}
           >
-            Design
+            {usage ? "Properties" : "Design"}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-disabled="true"
-            title="Prototype comes with flows"
-            className={`${tabBase} cursor-not-allowed border-transparent font-medium text-ink-muted opacity-60`}
-          >
-            Prototype
-          </button>
+          {usage ? (
+            <button
+              type="button"
+              role="tab"
+              id="inspector-tab-usage"
+              aria-selected={tab === "usage"}
+              aria-controls="inspector-panel-usage"
+              onClick={() => onTab("usage")}
+              className={`${tabBase} ${tab === "usage" ? tabOn : tabOff}`}
+            >
+              Usage
+              <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{usage.count}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-disabled="true"
+              title="Prototype comes with flows"
+              className={`${tabBase} cursor-not-allowed border-transparent font-medium text-ink-muted opacity-60`}
+            >
+              Prototype
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -192,7 +213,7 @@ export function InspectorFrame({
             className={`${tabBase} ${tab === "suggested" ? tabOn : tabOff}`}
           >
             Suggested
-            {count > 0 ? (
+            {count > 0 || usage ? (
               <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{count}</span>
             ) : null}
           </button>
@@ -216,6 +237,17 @@ export function InspectorFrame({
       >
         {children}
       </div>
+      {usage ? (
+        <div
+          role="tabpanel"
+          id="inspector-panel-usage"
+          aria-labelledby="inspector-tab-usage"
+          hidden={tab !== "usage"}
+          className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+        >
+          {usage.content}
+        </div>
+      ) : null}
       <div
         role="tabpanel"
         id="inspector-panel-suggested"

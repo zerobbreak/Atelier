@@ -87,3 +87,21 @@ describe("helpers", () => {
     expect(isEmptyRoot(null)).toBe(true);
   });
 });
+
+describe("a selected state", () => {
+  const variant = n("v", [], { states: { hover: {}, focus: {} } });
+  const sheet = n("sheet", [variant, n("w")]);
+
+  it("is kept for a variant that has the state and carried into the located part", () => {
+    const sel = selectionFor([sheet], 0, variant, "hover")!;
+    expect(sel.state).toBe("hover");
+    expect(locate([sheet], sel)?.state).toBe("hover");
+  });
+
+  it("is dropped when the part no longer has that state, or is not a state at all", () => {
+    expect(locate([sheet], { id: "v", artboardId: "sheet", artboardIndex: 0, state: "loading" })?.state).toBeUndefined();
+    expect(locate([sheet], { id: "w", artboardId: "sheet", artboardIndex: 0, state: "hover" })?.state).toBeUndefined();
+    expect(selectionFor([sheet], 0, variant, "constructor" as never)?.state).toBeUndefined();
+    expect(selectionFor([sheet], 0, variant, null)?.state).toBeUndefined();
+  });
+});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Board, BoardKind, Project, Theme } from "@atelier/schema";
-import { artboardsOf, findNode, walkNodes } from "@atelier/schema";
+import type { Board, BoardKind, ComponentInfo, ComponentInstance, Project, Theme } from "@atelier/schema";
+import { artboardsOf, buildComponentIndex, findNode, instancesByComponent, walkNodes } from "@atelier/schema";
 import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
@@ -11,6 +11,7 @@ import type { AgentCanvas } from "../canvas/AgentLayer.tsx";
 import { IssueBanner } from "../canvas/IssueBanner.tsx";
 import type { DropSpec, InsertKind, Intent, PointerSpot } from "../canvas/intents.ts";
 import type { Measured } from "../canvas/inspect.ts";
+import { isSheetArtboard } from "../canvas/render/index.ts";
 import type { RenderContext } from "../canvas/render/index.ts";
 import { domIdOf, isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/selection.ts";
 import { PROMPT_BAR_RESERVE_PX } from "../canvas/view.ts";
@@ -19,6 +20,8 @@ import { AllBoardsMenu } from "./AllBoardsMenu.tsx";
 import { AssetsPanel } from "./AssetsPanel.tsx";
 import { CanvasToolbar, Segmented } from "./CanvasToolbar.tsx";
 import { WorkspaceHeader } from "./Header.tsx";
+import { UsagePanel } from "./ComponentInspector.tsx";
+import { componentPicks, scopeName } from "./componentView.ts";
 import { InspectorPanel } from "./InspectorPanel.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { boardTitle, Pane } from "./Pane.tsx";
@@ -169,7 +172,12 @@ export function Workspace({
   const focusedModel = models[focusIndex] ?? model0;
 
   const tokens = project.brain.tokens;
-  const ctx = useMemo<RenderContext>(() => ({ tokens, theme }), [tokens, theme]);
+  // The components are looked up once per project change, not once per drawn node.
+  const components = useMemo(() => buildComponentIndex(project), [project]);
+  const ctx = useMemo<RenderContext>(() => ({ tokens, theme, components }), [tokens, theme, components]);
+  // Where each component is used, worked out once per project change: "Used by" and the Usage tab read the same lists.
+  const usage = useMemo(() => instancesByComponent(project, components), [project, components]);
+  const usageOf = useCallback((component: ComponentInfo): readonly ComponentInstance[] => usage.get(component) ?? [], [usage]);
 
   // A selected node that a change to the file removed: clear it and say so.
   useEffect(() => {
@@ -360,6 +368,11 @@ export function Workspace({
       return true;
     }
     if (selectedBoard === null || selectedLocated === null) return false;
+    if (selectedLocated.state !== undefined) {
+      // A state cell is a copy of the variant, not a part of its own: Delete and Duplicate would act on the variant.
+      editing.report("This is one state of a variant, not a part of its own. Select the variant on the Default row to delete or duplicate it.");
+      return true;
+    }
     const id = selectedLocated.node.id;
     const boardId = selectedBoard.id;
     flushNudge();
@@ -475,12 +488,18 @@ export function Workspace({
     return found === null ? null : { parentId: found.parent.id, index: found.index + 1 };
   };
   const insertAt = focusedModel ? insertSpot(focusedModel.board, focusedModel.located) : null;
+  const onSheet =
+    focusedModel?.located != null &&
+    insertAt !== null &&
+    (focusedModel.located.state !== undefined || (insertAt.parentId === String(focusedModel.located.artboard.id) && isSheetArtboard(focusedModel.located.artboard, ctx)));
   const insertReason: string | null =
     focusedModel === null || focusedModel === undefined
       ? "There is no board to add it to"
       : insertAt === null
         ? "Select a frame on the board first: the component goes inside it"
-        : insertProblem(focusedModel.board, insertAt.parentId, "component");
+        : onSheet
+          ? "This is a component's variant sheet. Select a variant on the Default row, then add the component inside it"
+          : insertProblem(focusedModel.board, insertAt.parentId, "component");
   const insertComponent = (component: string) => {
     if (focusedModel === null || focusedModel === undefined || insertAt === null) return;
     const id = freshNodeId(focusedModel.board, "component");
@@ -598,6 +617,14 @@ export function Workspace({
   }, []);
   const compareRef = useRef(compare);
   compareRef.current = compare;
+  // The previewed board draws its instances from the project as it would be, not as it is.
+  const compareCtx = useMemo<RenderContext | undefined>(
+    () =>
+      compare === null
+        ? undefined
+        : { tokens, theme, components: buildComponentIndex({ ...project, boards: project.boards.map((b) => (b.id === compare.boardId ? compare.board : b)) }) },
+    [compare, project, tokens, theme],
+  );
   useEffect(() => {
     epoch.current += 1;
     setCompare(null);
@@ -682,6 +709,17 @@ export function Workspace({
       return editing.report("That part isn't on the board any more.");
     }
     goTo({ key: `h:${boardId}:${nodeId ?? ""}`, kind: selection === null ? "board" : "layer", name: "", where: "", boardId, selection });
+  };
+  /** Goes to a part on a known artboard, so a part whose id is also on an earlier artboard isn't mistaken for it. */
+  const goToIn = (boardId: string, artboardIndex: number, nodeId: string) => {
+    const board = boardsById.get(boardId);
+    const artboards = board === undefined ? [] : artboardsOf(board);
+    const artboard = artboards[artboardIndex];
+    const node = artboard === undefined ? null : (findNode(artboard, nodeId)?.node ?? null);
+    const selection = node === null ? null : selectionFor(artboards, artboardIndex, node);
+    if (board === undefined || selection === null) return editing.report("That part isn't on the board any more.");
+    endCompare();
+    goTo({ key: `h:${boardId}:${artboardIndex}:${nodeId}`, kind: "layer", name: "", where: "", boardId, selection });
   };
   /** The part an activity line is about that is still on its board, else the board. */
   const showActivity = (entry: AgentActivityInfo) => {
@@ -866,6 +904,20 @@ export function Workspace({
     .filter((b) => b.id !== focusBoard.id)
     .map((b) => ({ id: b.id, name: boardTitle(b), count: onBoard(pending, b.id).length }))
     .filter((o) => o.count > 0);
+  // On a Components board the inspector has a Usage tab for the component the selection is in.
+  const onComponents = focusBoard.kind === "components";
+  const selectedComponent = onComponents ? (componentPicks(components, located)?.component ?? null) : null;
+  const usageList = selectedComponent === null ? [] : usageOf(selectedComponent);
+  const goToComponent = (component: ComponentInfo) => {
+    goToIn(component.boardId, component.artboardIndex, String(component.artboard.id));
+  };
+  const usageSlot = onComponents
+    ? {
+        count: usageList.length,
+        content: <UsagePanel component={selectedComponent} instances={usageList} onGo={(i) => goToIn(i.boardId, i.artboardIndex, String(i.node.id))} />,
+      }
+    : undefined;
+  const shownTab: InspectorTab = inspectorTab === "usage" && usageSlot === undefined ? "design" : inspectorTab;
   const suggested = {
     count: boardPending.length,
     content:
@@ -927,11 +979,11 @@ export function Workspace({
       <BrokenAgentNotice message={agentBroken} onReset={() => void agent.reset()} />
     ) : (
       <PromptBar
-        scope={scopeSelected && agentLocated !== null ? { kind: "selection", name: labelFor(agentLocated.node) } : { kind: "board", name: boardTitle(focusBoard) }}
+        scope={scopeSelected && agentLocated !== null ? { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) } : { kind: "board", name: boardTitle(focusBoard) }}
         onRemoveScope={scopeSelected ? () => setRemovedFor(scopeKey) : null}
         draft={draft}
         onDraft={setDraft}
-        chips={starterChips(scopeSelected && agentLocated !== null ? agentLocated.node : null, agentLocated !== null && agentLocated.ancestors.length === 0)}
+        chips={starterChips(scopeSelected && agentLocated !== null ? agentLocated.node : null, agentLocated !== null && agentLocated.ancestors.length === 0, agentBoard?.kind)}
         paneHeight={paneHeight}
         onSend={sendRequest}
         onLeave={() => focused()?.focus()}
@@ -1045,6 +1097,7 @@ export function Workspace({
                     <AssetsPanel
                       project={project}
                       board={focusBoard}
+                      components={components.components}
                       theme={theme}
                       onInsert={insertComponent}
                       insertReason={insertReason}
@@ -1105,6 +1158,7 @@ export function Workspace({
                           onInserted={onInserted}
                           onAddFrame={addFirstFrame}
                           previewBoard={compare !== null && compare.boardId === model.board.id ? compare.board : null}
+                          {...(compareCtx !== undefined ? { previewCtx: compareCtx } : {})}
                           onPreviewSelect={onPreviewSelect}
                           onEndPreview={endCompare}
                           agent={canvasFor(index, model)}
@@ -1159,14 +1213,20 @@ export function Workspace({
               onExpand={() => dispatch({ type: "toggle-inspector" })}
             />
           ) : (
-            <InspectorFrame onCollapse={() => dispatch({ type: "toggle-inspector" })} tab={inspectorTab} onTab={setInspectorTab} suggested={suggested}>
+            <InspectorFrame
+              onCollapse={() => dispatch({ type: "toggle-inspector" })}
+              tab={shownTab}
+              onTab={setInspectorTab}
+              suggested={suggested}
+              {...(usageSlot !== undefined ? { usage: usageSlot } : {})}
+            >
               <InspectorPanel
                 board={focusBoard}
                 artboards={focusedModel?.artboards ?? []}
                 located={located}
                 ctx={ctx}
                 measured={located ? measured[focusIndex] : null}
-                onSelect={(selection) => select(focusBoard.id, selection, true)}
+                onSelect={(selection, keepFocus) => select(focusBoard.id, selection, keepFocus !== true)}
                 onClear={() => select(focusBoard.id, null, true)}
                 focusToken={focusToken}
                 layerCount={focusedModel?.layerCount}
@@ -1174,6 +1234,8 @@ export function Workspace({
                 canUndo={editing.history.undo !== null}
                 focusRequest={focusRequest}
                 onFocusRequestHandled={() => setFocusRequest(null)}
+                usageOf={usageOf}
+                onGoToComponent={goToComponent}
                 recentEdits={
                   located === null || recent.length === 0 ? null : (
                     <RecentEdits key={`${focusBoard.id}\u0000${located.node.id}`} items={recent} now={now} reverting={reverting} onRevert={(id) => void revertEdit(id)} />

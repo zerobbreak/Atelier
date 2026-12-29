@@ -53,6 +53,7 @@ export function Pane({
   onInserted,
   onAddFrame,
   previewBoard = null,
+  previewCtx,
   onPreviewSelect,
   onEndPreview,
   agent = null,
@@ -91,6 +92,8 @@ export function Pane({
    * Only the canvas shows it; the panels and the keys still work on the real board.
    */
   previewBoard?: Board | null;
+  /** The render context of the previewed board: its components are looked up in the project as it would be. */
+  previewCtx?: RenderContext;
   /** Something was chosen on the preview: the workspace ends the preview and selects it if the real board has it. */
   onPreviewSelect?: (boardId: string, selection: Selection | null) => void;
   onEndPreview?: () => void;
@@ -186,7 +189,7 @@ export function Pane({
           key={board.id}
           board={shownBoard}
           artboards={shownArtboards}
-          ctx={ctx}
+          ctx={previewing && previewCtx !== undefined ? previewCtx : ctx}
           located={shownLocated}
           onSelect={previewing ? previewSelect : select}
           onMeasured={previewing ? noMeasure : measured}

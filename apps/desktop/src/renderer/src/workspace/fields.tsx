@@ -137,15 +137,20 @@ export function TextContentField({
   content,
   onCommit,
   inputRef,
+  label = "Content",
+  placeholder = "No text",
 }: {
   content: string;
   onCommit: Commit;
   inputRef?: React.Ref<HTMLTextAreaElement>;
+  /** "Label" for a component instance, whose words go in the component's first text. */
+  label?: string;
+  placeholder?: string;
 }) {
   return (
     <div data-field="content" className="flex min-h-9 items-start gap-2 py-0.5 text-[13px]">
-      <span className="mt-1.5 w-14 shrink-0 text-ink-muted">Content</span>
-      <TextAreaInput label="Text content" stored={content} onCommit={onCommit} placeholder="No text" inputRef={inputRef} />
+      <span className="mt-1.5 w-14 shrink-0 text-ink-muted">{label}</span>
+      <TextAreaInput label={label === "Content" ? "Text content" : label} stored={content} onCommit={onCommit} placeholder={placeholder} inputRef={inputRef} />
     </div>
   );
 }

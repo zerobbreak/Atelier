@@ -1,13 +1,19 @@
-import { ancestorsOf, findNode, walkNodes } from "@atelier/schema";
-import type { Node } from "@atelier/schema";
+import { ancestorsOf, findNode, isStateName, statesOf, walkNodes } from "@atelier/schema";
+import type { Node, NodeStateName } from "@atelier/schema";
 
-/** What is selected: a node, and the artboard it sits in (by id and index, because a file may repeat ids). */
-export type Selection = { id: string; artboardId: string; artboardIndex: number };
+/**
+ * What is selected: a node, and the artboard it sits in (by id and index, because a file may repeat ids). On a variant
+ * sheet it may also say which state's cell: the node is then the variant, and `state` is what is shown and edited.
+ * No `state` is the node itself (the Default cell).
+ */
+export type Selection = { id: string; artboardId: string; artboardIndex: number; state?: NodeStateName };
 
 export type Located = {
   node: Node;
   artboard: Node;
   artboardIndex: number;
+  /** The state's cell that is selected on a variant sheet; absent for the node itself. */
+  state?: NodeStateName;
   /** Artboard first, the node's parent last; empty when the node is the artboard. */
   ancestors: Node[];
   parent: Node | null;
@@ -31,10 +37,11 @@ export function findByDomId(artboard: Node, domId: string): Node | null {
   return null;
 }
 
-export function selectionFor(artboards: Node[], artboardIndex: number, node: Node): Selection | null {
+export function selectionFor(artboards: Node[], artboardIndex: number, node: Node, state?: NodeStateName | null): Selection | null {
   const artboard = artboards[artboardIndex];
   if (!artboard || typeof node.id !== "string") return null;
-  return { id: node.id, artboardId: String(artboard.id), artboardIndex };
+  const base: Selection = { id: node.id, artboardId: String(artboard.id), artboardIndex };
+  return state !== undefined && state !== null && isStateName(state) ? { ...base, state } : base;
 }
 
 /**
@@ -59,6 +66,8 @@ export function locate(artboards: Node[], selection: Selection | null): Located 
       node: found.node,
       artboard,
       artboardIndex: index,
+      // A state the part no longer has is dropped: the part itself stays selected.
+      ...(selection.state !== undefined && isStateName(selection.state) && statesOf(found.node).includes(selection.state) ? { state: selection.state } : {}),
       ancestors,
       parent: ancestors.length > 0 ? ancestors[ancestors.length - 1]! : null,
     };

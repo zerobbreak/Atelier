@@ -24,7 +24,7 @@ import { TextEditor } from "./TextEditor.tsx";
 import type { TextTarget } from "./TextEditor.tsx";
 import { domIdOf, selectionFor } from "./selection.ts";
 import type { Located, Selection } from "./selection.ts";
-import { breakpointFor } from "./render/index.ts";
+import { breakpointFor, isSheetArtboard } from "./render/index.ts";
 import type { RenderContext } from "./render/index.ts";
 import { useGestures } from "./useGestures.ts";
 import { CLICK_SLOP_PX, FIT_OPTIONS, KEY_PAN_PX, viewDuration } from "./view.ts";
@@ -315,7 +315,7 @@ function Surface({
 
     if (target.closest(`[${BODY_ATTR}]`)) {
       const hit = hitNode(target, artboards);
-      const selection = hit ? selectionFor(artboards, hit.index, hit.node) : null;
+      const selection = hit ? selectionFor(artboards, hit.index, hit.node, hit.state) : null;
       if (selection) onSelect(selection);
       return;
     }
@@ -347,8 +347,10 @@ function Surface({
   // A double click on a text part edits it where it is.
   const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onIntent || handMode || tool !== "move" || !(event.target instanceof Element)) return;
-    const hit = hitNode(event.target, artboards);
-    if (!hit || hit.node.type !== "text") return;
+    const hit = hitNode(event.target, artboards, true);
+    // Parts inside an instance have no id of their own, so a double click on one lands on the instance (not text): the
+    // component's words are changed in the inspector, never in place. A state's copy is not edited in place either.
+    if (!hit || hit.node.type !== "text" || hit.state !== undefined) return;
     const target = textTarget(hit.node.id, false);
     if (target !== null) setEditTarget(target);
   };
@@ -467,6 +469,7 @@ function Surface({
         bodyKey: flowNodeId(located.artboardIndex, String(located.artboard.id)),
         domId: domIdOf(located.node),
         isArtboard: located.ancestors.length === 0,
+        ...(located.state !== undefined ? { state: located.state } : {}),
       }
     : null;
   const quick = focusMode && located ? quickFacts(located, ctx, drawn?.radius ?? null) : null;
@@ -529,7 +532,7 @@ function Surface({
           surface={surface}
           artboards={artboards}
           enabled={!handMode}
-          selected={target ? { artboardIndex: located!.artboardIndex, domId: target.domId } : null}
+          selected={target ? { artboardIndex: located!.artboardIndex, domId: target.domId, ...(located!.state !== undefined ? { state: located!.state } : {}) } : null}
         />
         <GestureOverlay preview={preview} />
         <SelectionOverlay
@@ -537,7 +540,10 @@ function Surface({
           quick={quick}
           onOpenInspector={() => focusMode?.onOpenInspector()}
           previewBox={preview !== null && preview.kind === "resize" ? preview.box : null}
-          onHandleDown={onIntent && !handMode ? gestures.startResize : undefined}
+          // On a variant sheet the cells are laid out by the view, so a distance to the edge would mean nothing.
+          hideDistance={located !== null && isSheetArtboard(located.artboard, ctx)}
+          // A state's cell is a copy: its size is the variant's, changed on the Default cell, so it has no handles to drag.
+          onHandleDown={onIntent && !handMode && located?.state === undefined ? gestures.startResize : undefined}
           {...(onAsk ? { onAsk } : {})}
           {...(askReason !== undefined ? { askReason } : {})}
         />

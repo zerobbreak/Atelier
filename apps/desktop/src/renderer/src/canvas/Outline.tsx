@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ViewportPortal, useReactFlow, useViewportStore } from "@xyflow/react";
-import { CanvasBusContext, findRenderedElement } from "./bus.ts";
+import { CanvasBusContext, findRenderedCell, findRenderedElement } from "./bus.ts";
 import type { Measured } from "./inspect.ts";
 
 /** What to outline: the artboard body (React Flow id) and the `data-node-id` of the element inside it. */
-export type OutlineTarget = { bodyKey: string; domId: string; isArtboard: boolean };
+export type OutlineTarget = { bodyKey: string; domId: string; isArtboard: boolean; /** A state's cell on a variant sheet: outline that copy, not the node. */ state?: string };
 /** What was measured for the outlined element, in design px (what it measures at zoom 100%). */
 export type MeasuredSize = Measured;
 
@@ -39,7 +39,7 @@ export function countLines(element: Element): number | null {
       for (const child of el.childNodes) if (child.nodeType === 3 && (child.textContent ?? "").trim() !== "") texts.push(child);
     };
     take(element);
-    for (const el of element.querySelectorAll('[data-node-type="text"]')) {
+    for (const el of element.querySelectorAll('[data-node-type="text"],[data-instance-part="text"]')) {
       if (texts.length >= MAX_TEXT_NODES) break;
       take(el);
     }
@@ -117,7 +117,7 @@ export function Outline({
   const measure = useCallback(() => {
     const { target: t, z: zoomNow, onMeasured: report, onDrawn: drawn, screenToFlowPosition: toFlow } = latest.current;
     const body = t && bus ? bus.body(t.bodyKey) : null;
-    const element = t ? findRenderedElement(body, t.domId) : null;
+    const element = t ? (t.state !== undefined ? findRenderedCell(body, t.domId, t.state) : findRenderedElement(body, t.domId)) : null;
     if (!element || !body || !t) {
       watch(body ? [body] : []);
       setShown((prev) => (prev === null ? prev : null));
@@ -161,7 +161,7 @@ export function Outline({
   // Anything that can move or resize what is outlined.
   useLayoutEffect(() => {
     measure();
-  }, [measure, target?.bodyKey, target?.domId, target?.isArtboard, z, revision]);
+  }, [measure, target?.bodyKey, target?.domId, target?.isArtboard, target?.state, z, revision]);
 
   // An artboard wrote to the DOM (a reload, a theme change): measure now, and once more after layout settles.
   useEffect(() => {

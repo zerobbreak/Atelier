@@ -1,9 +1,8 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { useViewportStore } from "@xyflow/react";
 import type { Node } from "@atelier/schema";
-import { CanvasBusContext, findRenderedElement } from "./bus.ts";
+import { CanvasBusContext } from "./bus.ts";
 import { hitNode } from "./hit.ts";
-import { flowNodeId } from "./placement.ts";
 import { domIdOf } from "./selection.ts";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -23,7 +22,7 @@ export function HoverOutline({
   artboards: Node[];
   enabled: boolean;
   /** The selected element's artboard index and `data-node-id`, so it is not outlined twice. */
-  selected: { artboardIndex: number; domId: string } | null;
+  selected: { artboardIndex: number; domId: string; state?: string } | null;
 }) {
   const bus = useContext(CanvasBusContext);
   const [box, setBox] = useState<Box | null>(null);
@@ -51,10 +50,8 @@ export function HoverOutline({
         const hit = hitNode(target, boards);
         if (!hit || !channel) return setBox(null);
         const domId = domIdOf(hit.node);
-        if (chosen !== null && chosen.artboardIndex === hit.index && chosen.domId === domId) return setBox(null);
-        const body = channel.body(flowNodeId(hit.index, String(boards[hit.index]!.id)));
-        const found = findRenderedElement(body, domId);
-        if (!found) return setBox(null);
+        if (chosen !== null && chosen.artboardIndex === hit.index && chosen.domId === domId && chosen.state === hit.state) return setBox(null);
+        const found = hit.element;
         const rect = found.getBoundingClientRect();
         const base = el.getBoundingClientRect();
         setBox({ x: rect.left - base.left, y: rect.top - base.top, w: rect.width, h: rect.height });

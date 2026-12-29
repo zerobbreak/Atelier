@@ -146,6 +146,14 @@ describe("starterChips", () => {
     for (const chips of sets) expect(chips.length).toBeGreaterThan(0), expect(chips.length).toBeLessThanOrEqual(3);
     expect(new Set(sets.map((c) => c.join("|"))).size).toBe(5);
   });
+
+  it("has its own, also at most three, for a Components board, and leaves other boards as they were", () => {
+    const own = [starterChips(null, false, "components"), starterChips({ type: "frame" }, true, "components"), starterChips({ type: "frame" }, false, "components")];
+    for (const chips of own) expect(chips.length).toBeGreaterThan(0), expect(chips.length).toBeLessThanOrEqual(3);
+    expect(new Set(own.map((c) => c.join("|"))).size).toBe(3);
+    expect(starterChips({ type: "frame" }, false, "screens")).toEqual(starterChips({ type: "frame" }, false));
+    expect(starterChips({ type: "text" }, false, "components")).toEqual(starterChips({ type: "text" }, false));
+  });
 });
 
 describe("timeAgo", () => {
