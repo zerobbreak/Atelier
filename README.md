@@ -1,53 +1,120 @@
-# Atelier
+<h1 align="center">Atelier</h1>
 
-AI design studio where the project, not a single chat, is the unit of work. Designs export as verified real code.
+<p align="center">Design with Claude without explaining your project again for every screen.</p>
 
-Design doc and brief live in Notion ("Atelier — Design Doc", "Atelier — Project Brief").
+<p align="center">
+  <a href="#get-started"><strong>Get started</strong></a> ·
+  <a href="docs/connect-claude-code.md">Connect Claude Code</a> ·
+  <a href="#where-it-stands">Status</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-## Stack (decided 2026-12-17)
+Atelier is a desktop design app for people who design and build with AI. Your brand, rules, screens and components live in one project, and your own Claude Code reads them and works on the same boards you are looking at.
 
-Electron with a TypeScript main process. React + Vite + Tailwind v4 renderer, Claude Agent SDK in the main process, Playwright for the verify loop. See the Notion design doc, section 10. The canvas uses `@xyflow/react` (React Flow) for panning and zooming, with Atelier's own renderer inside it (plan 003, decision D1).
+It is early. You can view and inspect boards, and have Claude Code create and change them. [See what works](#where-it-stands).
 
-## What works today
+## The problem
 
-- **Projects.** Sign in, create a project or open an existing folder that holds an `atelier.json`, edit the project brain, link Claude artifacts.
-- **Canvas.** Open a board from the project home. Pan and zoom its screens, click a part to inspect it, and switch the design between light and dark. It is read-only, and it follows `atelier.json` as soon as the file changes.
-- **Board tools.** A local MCP server lets your own Claude Code list, read, create and change boards in one project. The open canvas follows along. See [docs/connect-claude-code.md](docs/connect-claude-code.md).
+Designing with AI usually goes like this:
 
-Not built yet: the in-app agent chat, editing on the canvas, undo and code export.
+- **Every chat starts from nothing.** You explain the brand, the audience and the rules again for each canvas.
+- **Designs live on islands.** A screen, the components it uses and the flow it belongs to don't know about each other.
+- **The mockup isn't the product.** Someone rebuilds it in code, and the two drift apart.
 
-## Try it
+In Atelier each project has one **project brain** (brand, audience, rules, tokens, component mappings), and every board uses it. Boards are structured trees of frames, text and components rather than loose shapes, so a design can become code instead of being redrawn. Code export is the goal and is not built yet.
 
-From the repo root:
+## What you get
+
+- **One context for everything.** Set the brand and rules once. Claude Code reads them before it changes a board.
+- **Your Claude, your subscription.** Atelier has no API keys and calls no model itself. It works with the Claude Code you are already signed in to.
+- **Watch it happen.** The open canvas follows the project file, so changes appear as Claude Code makes them.
+- **Tokens, not guesses.** Colours, spacing, radius and type come from named tokens, in light and dark.
+- **Files you own.** A project is a folder on your computer, and the design lives in `atelier.json`. Read it, diff it, commit it.
+
+## How it works
+
+```mermaid
+flowchart LR
+  You([You]) --> App[Atelier desktop app]
+  You --> Claude[Your Claude Code]
+  Claude -->|MCP| Tools[Atelier board tools]
+  Tools --> File[(atelier.json)]
+  App <--> File
+```
+
+The board tools are a small local MCP server that can reach one project and nothing else. It works whether or not Atelier is open.
+
+## Get started
+
+There is no installer yet, so you run Atelier from source. It is developed on Windows and has not been tested on macOS or Linux.
+
+You need:
+
+- [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io) (developed with Node 24 and pnpm 11)
+- [Claude Code](https://claude.com/product/claude-code), signed in (`claude auth login`)
 
 ```powershell
+git clone https://github.com/zerobbreak/Atelier.git
+cd Atelier
 pnpm install
 pnpm dev
 ```
 
-To see a canvas with something on it, copy `fixtures/canvas-sample` first and open the copy. [fixtures/README.md](fixtures/README.md) has the steps. To let Claude Code work on a project, follow [docs/connect-claude-code.md](docs/connect-claude-code.md).
+To start with something on the canvas, copy the sample project out of the repo and open the copy. [fixtures/README.md](fixtures/README.md) has the steps.
 
-`pnpm typecheck`, `pnpm test` and `pnpm build` run in every package that has them. `pnpm build` also builds the MCP server.
+### Let Claude Code work on your boards
 
-## Layout
+Build the board tools, then add them to Claude Code with the full path to your project folder:
 
-- `apps/desktop/` Electron app (main, preload, renderer)
-- `packages/schema/` Zod schemas for Project, Board, Node, Tokens, plus tree helpers, the style allow-list and the board operations
-- `packages/project-store/` reads, validates and saves `atelier.json`, with a lock so two programs never write at once
-- `packages/mcp-server/` the stdio MCP server for Claude Code, built into one file (`dist/atelier-mcp.mjs`)
-- `apps/api/` Atelier's Neon Function (`api`): the only code that holds `DATABASE_URL`
-- `fixtures/` sample project data for development only. Nothing ships it
-- `docs/` notes that belong with the code: plans, research and the Claude Code connect guide
+```powershell
+pnpm --filter @atelier/mcp-server build
+claude mcp add --transport stdio --scope local atelier -- node "<Atelier folder>\packages\mcp-server\dist\atelier-mcp.mjs" --project "<project folder>"
+```
 
-## Backend (Neon)
+Then ask it something like *"Read the project brain, then create a Help board with two phone screens that use our colours and type."*
 
-`neon.ts` declares Postgres, Neon Auth and the `api` Function on project `little-fog-40118307` (aws-us-east-2). `neon deploy` applies it and writes `.env.local` (gitignored).
+Changes made this way are saved straight away and can't be undone from Atelier, so commit or copy `atelier.json` first. The [connection guide](docs/connect-claude-code.md) explains each step and what to do when it fails.
 
-- The desktop app holds **no database credentials**. Its main process signs the person in to an Atelier account (Neon Auth), keeps the session cookie encrypted with Electron `safeStorage`, and calls the Function with a 15 minute JWT. The renderer never sees cookies or tokens.
-- The Function verifies the JWT (EdDSA, issuer and audience = the Auth origin) and returns 401 before any database work. Scope every query to the JWT `sub`.
-- `electron.vite.config.ts` bakes in only the public Auth URL and Function URL. Override with `ATELIER_AUTH_URL`, `ATELIER_API_URL` and `ATELIER_AUTH_ORIGIN` at build time.
-- Before shipping: custom SMTP for Neon Auth emails, and an https `ATELIER_AUTH_ORIGIN` registered with `neon neon-auth domain add` (the default `http://localhost` relies on Neon's pre-approved localhost).
+## Where it stands
 
-## Next
+| Area | Today |
+| --- | --- |
+| Projects: create, open and edit the brain | Works |
+| Link Claude artifacts to a project (needs a separate Atelier account) | Works |
+| Workspace: board tabs, split view, layers, pan, zoom, inspect, light and dark | Works, view only |
+| Claude Code: list, read, create and change boards | Works |
+| Editing on the canvas, with undo and redo | In progress |
+| Asking Claude from inside the app, and accepting or reverting its suggestions | In progress |
+| Code export, checked against the design | Planned |
+| Skills and a team of agents (UX, copy, accessibility, QA) | Planned |
+| Installers | Planned |
 
-The in-app agent is not built yet. The planned first step is a spike: the Electron main process starts an Agent SDK session with one in-process tool, `measure_dom`, backed by Playwright.
+The current plan is [docs/plans/004-board-design.md](docs/plans/004-board-design.md).
+
+## Documentation
+
+- [Connect Claude Code](docs/connect-claude-code.md)
+- [Sample projects](fixtures/README.md)
+- [Backend and accounts](docs/backend.md)
+- [Design canvas research](docs/research/design-canvas.md)
+- [Plans](docs/plans)
+
+## Development
+
+Electron with a TypeScript main process, and a React, Vite and Tailwind v4 renderer. The canvas uses React Flow for panning and zooming, with Atelier's own renderer inside it.
+
+From the repo root, `pnpm typecheck`, `pnpm test` and `pnpm build` run in every package that has them.
+
+| Folder | What's in it |
+| --- | --- |
+| `apps/desktop/` | The Electron app: main, preload and renderer |
+| `apps/api/` | The Neon Function behind Atelier accounts |
+| `packages/schema/` | Zod schemas for projects, boards, nodes and tokens, plus the board operations |
+| `packages/project-store/` | Reads, validates and saves `atelier.json`, locked so two programs never write at once |
+| `packages/mcp-server/` | The board tools for Claude Code |
+| `fixtures/` | Sample data for development. Nothing ships it |
+| `docs/` | Plans, research and guides |
+
+## License
+
+No license has been chosen yet, so all rights are reserved.
