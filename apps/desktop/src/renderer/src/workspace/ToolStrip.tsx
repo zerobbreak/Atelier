@@ -45,6 +45,7 @@ export function ToolStrip({
   onTool,
   onAsk,
   askReason,
+  disabled,
 }: {
   tool: ToolId;
   onTool: (tool: ToolId) => void;
@@ -52,6 +53,8 @@ export function ToolStrip({
   onAsk?: () => void;
   /** Why asking can't be done right now; the sparkle is then off. */
   askReason?: string;
+  /** Tools that can't be used on this board, with why (the flow view has no Shape or Text). */
+  disabled?: Partial<Record<ToolId, string>>;
 }) {
   const askOn = onAsk !== undefined && askReason === undefined;
   return (
@@ -63,7 +66,8 @@ export function ToolStrip({
     >
       {TOOLS.map(({ key, Icon, live, reason }) => {
         const name = withKeys(key);
-        if (live !== undefined) {
+        const off = live !== undefined ? disabled?.[live] : undefined;
+        if (live !== undefined && off === undefined) {
           const pressed = tool === live;
           return (
             <button
@@ -85,7 +89,7 @@ export function ToolStrip({
             type="button"
             aria-label={name}
             aria-disabled="true"
-            title={`${name}: ${reason ?? ""}`}
+            title={`${name}: ${off ?? reason ?? ""}`}
             onClick={(event) => event.preventDefault()}
             className={`${button} cursor-not-allowed text-ink-muted opacity-60`}
           >

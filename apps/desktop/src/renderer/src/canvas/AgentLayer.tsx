@@ -50,6 +50,7 @@ export function AgentLayer({
   agent,
   quickBar,
   hidden,
+  belowFirst = false,
 }: {
   surface: React.RefObject<HTMLElement | null>;
   artboards: Node[];
@@ -61,6 +62,8 @@ export function AgentLayer({
   quickBar: boolean;
   /** A gesture is under way: the card steps aside. */
   hidden: boolean;
+  /** The card goes under the selection when it can (the flow view, where the arrows are above a step). */
+  belowFirst?: boolean;
 }) {
   const bus = useContext(CanvasBusContext);
   const [x, y, zoom] = useViewportStore((s) => s.transform);
@@ -122,6 +125,7 @@ export function AgentLayer({
       reserveBottom: agent.reserveBottom,
       aboveGap: quickBar ? 60 : 12,
       belowGap: 35,
+      belowFirst,
     });
     const arrow =
       place.side === "inside" ? null : (

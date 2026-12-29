@@ -68,12 +68,15 @@ export function LeftPanel({
   onCollapse,
   layers,
   assets,
+  layersLabel = "Layers",
 }: {
   tab: LeftTab;
   onTab: (tab: LeftTab) => void;
   onCollapse: () => void;
   layers: ReactNode;
   assets: ReactNode;
+  /** What the first tab is called: "Flows" on a Flows board in its flow view. */
+  layersLabel?: string;
 }) {
   const keys = KEY_MAP["layers-panel"].keys;
   return (
@@ -99,7 +102,7 @@ export function LeftPanel({
               }}
               className={tabClass(tab === id)}
             >
-              {id === "layers" ? "Layers" : "Assets"}
+              {id === "layers" ? layersLabel : "Assets"}
             </button>
           ))}
         </div>
@@ -130,13 +133,16 @@ export function LeftPanel({
   );
 }
 
-export type InspectorTab = "design" | "usage" | "links" | "suggested";
+export type InspectorTab = "design" | "usage" | "links" | "checks" | "suggested";
 
 /** What the Suggested tab shows. B9 fills it; until then the tab says so and has no count. */
 export type SuggestedSlot = { count: number; content: ReactNode };
 
 /** The Usage tab of a Components board: the instances of the selected component. Only that board has the tab. */
 export type UsageSlot = { count: number; content: ReactNode };
+
+/** The Checks tab of a Flows board: the flows' checks, with the number of warnings. */
+export type ChecksSlot = { count: number; content: ReactNode };
 
 /** The Links tab of a Research board: the board's links to other boards. */
 export type LinksSlot = { count: number; content: ReactNode };
@@ -152,6 +158,7 @@ export function InspectorFrame({
   suggested,
   usage,
   links,
+  checks,
   designLabel,
   children,
 }: {
@@ -163,6 +170,8 @@ export function InspectorFrame({
   usage?: UsageSlot;
   /** Given on a Research board: the tabs are then Cluster (or Note), Links and Suggested. */
   links?: LinksSlot;
+  /** Given on a Flows board: the tabs are then Step (or Arrow), Checks and Suggested. */
+  checks?: ChecksSlot;
   /** What the first tab is called: "Design" unless a board says otherwise ("Cluster", "Note"). */
   designLabel?: string;
   children: ReactNode;
@@ -187,7 +196,20 @@ export function InspectorFrame({
           >
             {designLabel ?? (usage ? "Properties" : "Design")}
           </button>
-          {links ? (
+          {checks ? (
+            <button
+              type="button"
+              role="tab"
+              id="inspector-tab-checks"
+              aria-selected={tab === "checks"}
+              aria-controls="inspector-panel-checks"
+              onClick={() => onTab("checks")}
+              className={`${tabBase} ${tab === "checks" ? tabOn : tabOff}`}
+            >
+              Checks
+              <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{checks.count}</span>
+            </button>
+          ) : links ? (
             <button
               type="button"
               role="tab"
@@ -235,7 +257,7 @@ export function InspectorFrame({
             className={`${tabBase} ${tab === "suggested" ? tabOn : tabOff}`}
           >
             Suggested
-            {count > 0 || usage || links ? (
+            {count > 0 || usage || links || checks ? (
               <span className="rounded-full bg-ground px-1.5 text-[11px] leading-4 font-semibold text-ink">{count}</span>
             ) : null}
           </button>
@@ -268,6 +290,17 @@ export function InspectorFrame({
           className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
           {usage.content}
+        </div>
+      ) : null}
+      {checks ? (
+        <div
+          role="tabpanel"
+          id="inspector-panel-checks"
+          aria-labelledby="inspector-tab-checks"
+          hidden={tab !== "checks"}
+          className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+        >
+          {checks.content}
         </div>
       ) : null}
       {links ? (

@@ -156,6 +156,14 @@ describe("starterChips", () => {
   });
 });
 
+describe("starterChips for an arrow", () => {
+  it("names the arrow in the words, since a request can't point at one", () => {
+    const chips = starterChips(null, false, "flow", "arrow", "Pay to Card refused");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const c of chips) expect(c).toContain("the arrow from Pay to Card refused");
+  });
+});
+
 describe("starterChips on a Research board", () => {
   it("has its own, at most three each, for nothing, a cluster and a note, and leaves other boards alone", () => {
     const own = [starterChips(null, false, "research", null), starterChips({ type: "frame" }, true, "research", "cluster"), starterChips({ type: "frame" }, false, "research", "note")];

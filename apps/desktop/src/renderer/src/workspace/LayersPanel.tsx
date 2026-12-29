@@ -21,7 +21,7 @@ import { CLICK_SLOP_PX } from "../canvas/view.ts";
 import { moveProblem } from "./gestureOps.ts";
 import { autoScrollDelta, remapOpen, ROW_HEIGHT, rowDrop, siblingMove } from "./layersDnd.ts";
 import type { RowDrop } from "./layersDnd.ts";
-import { buildRows, moveActive, pathKeys, selectedKey, typeAhead } from "./layersTree.ts";
+import { buildRows, moveActive, pathKeys, rowKey, selectedKey, typeAhead } from "./layersTree.ts";
 import type { NodeKind, TreeMove, TreeRow } from "./layersTree.ts";
 
 /** Which layers an agent edited (`applied`) or has a suggestion waiting for (`pending`), by node id. Empty until agents arrive. */
@@ -59,6 +59,8 @@ export type LayersPanelProps = {
   onRefuse?: (message: string) => void;
   /** A line above the layer count in the footer ("2 sources · 13 notes" on a Research board). */
   footerNote?: string | null;
+  /** A Flows board in its flow view: the panel says steps and flows, and its last line is this ("8 steps · 2 flows"). */
+  flowCounts?: string | null;
 };
 
 export { ROW_HEIGHT };
@@ -91,13 +93,16 @@ const domId = (treeId: string, key: string) => `${treeId}-${key.replace(/[^\w-]/
 type DragView = { key: string; nodeId: string; label: string; x: number; y: number; drop: RowDrop | null; problem: string | null };
 type DragState = { row: TreeRow; startX: number; startY: number; started: boolean };
 
-export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse, footerNote }: LayersPanelProps) {
+export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse, footerNote, flowCounts = null }: LayersPanelProps) {
   const treeId = useId();
   const boardName = board.name.trim() === "" ? "this board" : board.name;
   const [query, setQuery] = useState("");
   // What is open, by board: switching boards or tabs keeps each board's own.
   const [openByBoard, setOpenByBoard] = useState<Record<string, ReadonlySet<string>>>({});
-  const open = (Object.hasOwn(openByBoard, board.id) ? openByBoard[board.id] : undefined) ?? EMPTY;
+  // On the flow view the flows start open, so the steps are in sight.
+  const flowView = flowCounts !== null;
+  const defaultOpen = useMemo<ReadonlySet<string>>(() => (flowView ? new Set(artboards.map((_a, i) => rowKey(i, []))) : EMPTY), [flowView, artboards]);
+  const open = (Object.hasOwn(openByBoard, board.id) ? openByBoard[board.id] : undefined) ?? defaultOpen;
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewHeight, setViewHeight] = useState(0);
@@ -113,8 +118,8 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
 
   const setOpen = useCallback(
     (update: (before: ReadonlySet<string>) => ReadonlySet<string>) =>
-      setOpenByBoard((all) => ({ ...all, [board.id]: update((Object.hasOwn(all, board.id) ? all[board.id] : undefined) ?? EMPTY) })),
-    [board.id],
+      setOpenByBoard((all) => ({ ...all, [board.id]: update((Object.hasOwn(all, board.id) ? all[board.id] : undefined) ?? defaultOpen) })),
+    [board.id, defaultOpen],
   );
 
   // Row keys are made of child positions, so when parts move (a drag, Alt+arrows, an agent's edit) each open row is
@@ -518,8 +523,8 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         <label className="atelier-field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control border border-line bg-ground px-2 text-[13px] text-ink-muted">
           <SearchIcon className="shrink-0" />
           <input
-            aria-label="Filter layers"
-            placeholder="Filter layers"
+            aria-label={flowCounts === null ? "Filter layers" : "Filter steps"}
+            placeholder={flowCounts === null ? "Filter layers" : "Filter steps"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="atelier-bare-input min-w-0 flex-1 border-0 bg-transparent text-ink"
@@ -527,8 +532,8 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         </label>
         <button
           type="button"
-          aria-label="Collapse all layers"
-          title="Collapse all layers"
+          aria-label={flowCounts === null ? "Collapse all layers" : "Collapse all flows"}
+          title={flowCounts === null ? "Collapse all layers" : "Collapse all flows"}
           onClick={() => setOpen(() => EMPTY)}
           className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control border border-line bg-surface text-ink-muted hover:bg-ground"
         >
@@ -542,7 +547,7 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
         ref={scroller}
         role="tree"
         tabIndex={0}
-        aria-label={`Layers of ${boardName}`}
+        aria-label={flowCounts === null ? `Layers of ${boardName}` : `Flows of ${boardName}`}
         aria-activedescendant={rows[activeIndex] ? domId(treeId, rows[activeIndex]!.key) : undefined}
         onKeyDown={onKeyDown}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -564,7 +569,13 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
       ) : null}
       {rows.length === 0 ? (
         <p className="px-4 py-3 text-[13px] text-ink-muted">
-          {artboards.length === 0 ? "This board has no layers yet." : "No layer has that name."}
+          {flowCounts !== null
+            ? artboards.length === 0
+              ? "This board has no flows yet."
+              : "No step has that name."
+            : artboards.length === 0
+              ? "This board has no layers yet."
+              : "No layer has that name."}
         </p>
       ) : null}
       {built.truncated ? <p className="px-4 py-1 text-[12px] text-ink-muted">Only the first layers of a very large board are listed.</p> : null}
@@ -582,9 +593,13 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
           </span>
         ) : null}
         {footerNote ? <span data-testid="layers-footer-note">{footerNote}</span> : null}
-        <span>
-          {total} {total === 1 ? "layer" : "layers"} · {located ? 1 : 0} selected
-        </span>
+        {flowCounts !== null ? (
+          <span data-testid="flow-counts">{flowCounts}</span>
+        ) : (
+          <span>
+            {total} {total === 1 ? "layer" : "layers"} · {located ? 1 : 0} selected
+          </span>
+        )}
       </div>
     </div>
   );

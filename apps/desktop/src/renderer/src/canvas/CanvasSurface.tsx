@@ -7,6 +7,10 @@ import { freshNodeId } from "../workspace/gestureOps.ts";
 import { readText } from "../workspace/fieldOps.ts";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
+import { ARROW_ATTR, FLOW_ATTR, flowNodeTypes } from "./FlowNode.tsx";
+import type { FlowBoxNode, LegendNode } from "./FlowNode.tsx";
+import { stackFlows } from "./flowCanvas.ts";
+import type { FlowCanvas } from "./flowCanvas.ts";
 import { CanvasBus, CanvasBusContext, findRenderedElement } from "./bus.ts";
 import { AgentLayer } from "./AgentLayer.tsx";
 import type { AgentCanvas } from "./AgentLayer.tsx";
@@ -90,6 +94,11 @@ type SurfaceProps = {
   askReason?: string;
   /** A short count shown after an artboard's name in place of its size (a Research cluster's notes), by artboard position. */
   counts?: readonly (string | null)[];
+  /**
+   * The flow view: the board's flows drawn as steps and arrows in place of its artboards. It is the same surface (zoom, fit,
+   * keys, hand tool, reveal, outline, agent marks), but nothing is drawn, moved or typed on it.
+   */
+  flow?: FlowCanvas | null;
 };
 
 const DOT = "#e4e0d5";
@@ -151,6 +160,7 @@ function Surface({
   onAsk,
   askReason,
   counts,
+  flow = null,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -183,7 +193,8 @@ function Surface({
   const measuredBy = useRef(new Map<string, { width: number; height: number }>());
   const pressed = useRef<{ x: number; y: number } | null>(null);
 
-  const positions = useMemo(() => placeArtboards(board, widths), [board, widths]);
+  const stacked = useMemo(() => (flow ? stackFlows(flow.report, artboards.length) : null), [flow?.report, artboards.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const positions = useMemo(() => (stacked ? stacked.byArtboard : placeArtboards(board, widths)), [stacked, board, widths]);
   const positionsRef = useRef<Placement[]>(positions);
   positionsRef.current = positions;
 
@@ -195,10 +206,11 @@ function Surface({
     placements: positions,
     located,
     drawn,
-    tool,
+    tool: flow ? "move" : tool,
     handMode,
     getView: getViewport,
-    onIntent,
+    // The flow view is not drawn on: the steps are added and joined by its own buttons and drags.
+    onIntent: flow ? undefined : onIntent,
     onRefuse,
     onInserted,
     makeId: (base) => freshNodeId(board, base),
@@ -207,11 +219,43 @@ function Surface({
   gesturesRef.current = gestures;
   const preview = gestures.preview;
   const movingArtboard = preview !== null && preview.kind === "artboard" ? preview : null;
-  const drawing = tool === "frame" || tool === "shape" || tool === "text";
+  const drawing = !flow && (tool === "frame" || tool === "shape" || tool === "text");
+
+  const chooseStep = useCallback(
+    (artboardIndex: number, node: Node) => {
+      const selection = selectionFor(artboards, artboardIndex, node);
+      if (selection) onSelect(selection);
+    },
+    [artboards, onSelect],
+  );
+  const flowNodes = useMemo<(FlowBoxNode | LegendNode)[]>(() => {
+    if (!flow || !stacked) return [];
+    const out: (FlowBoxNode | LegendNode)[] = [];
+    if (flow.report.flows.length > 0) {
+      out.push({ id: "legend", type: "legend", position: { x: stacked.legend.x, y: stacked.legend.y }, data: {}, width: stacked.legend.w, height: stacked.legend.h, style: { pointerEvents: "all" }, draggable: false, selectable: false, connectable: false, focusable: false });
+    }
+    flow.report.flows.forEach((report, i) => {
+      const layout = stacked.layouts[i]!;
+      out.push({
+        id: flowNodeId(report.artboardIndex, String(report.artboard.id)),
+        type: "flow",
+        position: stacked.places[i]!,
+        width: layout.width,
+        height: layout.height,
+        data: { flowIndex: i, report, layout, canvas: flow, label: report.name, choose: chooseStep, canConnect: !handMode && flow.onConnect !== undefined },
+        style: { pointerEvents: "all" },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        focusable: false,
+      });
+    });
+    return out;
+  }, [flow, stacked, chooseStep, handMode]);
 
   const nodes = useMemo<ArtboardFlowNode[]>(
     () =>
-      artboards.map((node, index) => ({
+      (flow ? [] : artboards).map((node, index) => ({
         id: flowNodeId(index, String(node.id)),
         type: "artboard",
         // An artboard being dragged shows at its new place; nothing is saved until the drop.
@@ -225,7 +269,7 @@ function Surface({
         connectable: false,
         focusable: false,
       })),
-    [artboards, positions, ctx, movingArtboard, counts],
+    [flow, artboards, positions, ctx, movingArtboard, counts],
   );
 
   // ---- the text editor ----
@@ -310,16 +354,35 @@ function Surface({
     const dragged = moved(event);
     pressed.current = null;
     if (handMode) return; // the hand only moves the view
+    if (flow && dragged) return; // a pan or a drawn arrow is not a click
+    if (flow && tool === "frame" && flow.onAddStep) {
+      // The Frame tool adds a step to the flow that was clicked (or, off every flow, lets the workspace choose).
+      const key = event.target instanceof Element ? (event.target.closest(`[${BODY_ATTR}]`)?.getAttribute(BODY_ATTR) ?? null) : null;
+      const at = key === null ? null : Number(key.slice(0, key.indexOf(":")));
+      flow.onAddStep(at !== null && Number.isFinite(at) ? at : null);
+      return;
+    }
     if (drawing && onIntent) return; // a click with a drawing tool adds a part (the gesture), it does not select
     if (gestures.didDrag()) return; // the click a browser sends after a drag (a move, a resize, Escape) is not a choice
     if (dragged || !(event.target instanceof Element)) return; // a pan is not a click
     const target = event.target;
     if (target.closest(".react-flow__attribution")) return;
 
+    // An arrow on the flow view: chosen here, after the hand, the drag and the Frame tool have had their say.
+    const arrowEl = flow ? target.closest(`[${ARROW_ATTR}]`) : null;
+    if (flow && arrowEl) {
+      const at = Number(arrowEl.getAttribute(FLOW_ATTR));
+      const index = Number(arrowEl.getAttribute(ARROW_ATTR));
+      const picked = flow.report.flows[at]?.arrows.find((a) => a.index === index);
+      if (picked) flow.onSelectArrow(at, picked);
+      return;
+    }
+
     if (target.closest(`[${BODY_ATTR}]`)) {
       const hit = hitNode(target, artboards);
       const selection = hit ? selectionFor(artboards, hit.index, hit.node, hit.state) : null;
       if (selection) onSelect(selection);
+      else if (flow) onSelect(null); // the flow's empty ground
       return;
     }
     const label = target.closest(`[${LABEL_ATTR}]`);
@@ -483,10 +546,11 @@ function Surface({
         <div
           ref={surface}
           role="group"
-          aria-label={`${label}. Arrow keys move the view, plus and minus zoom, 0 fits every artboard.`}
+          aria-label={`${label}. Arrow keys move the view, plus and minus zoom, 0 fits ${flow ? "every flow" : "every artboard"}.`}
           tabIndex={0}
           data-testid="canvas-surface"
-          className={`atelier-canvas absolute inset-0 ${handMode ? "atelier-hand" : ""} ${drawing && !handMode && onIntent ? "atelier-draw" : ""}`}
+          data-flow-view={flow ? "true" : undefined}
+          className={`atelier-canvas absolute inset-0 ${handMode ? "atelier-hand" : ""} ${(drawing && !handMode && onIntent) || (flow && tool === "frame" && flow.onAddStep && !handMode) ? "atelier-draw" : ""}`}
           onPointerDownCapture={onPointerDownCapture}
           onMouseDownCapture={gestures.onMouseDownCapture}
           onClickCapture={onClickCapture}
@@ -494,9 +558,9 @@ function Surface({
           onDoubleClick={onDoubleClick}
           onKeyDown={onKeyDown}
         >
-          <ReactFlow<ArtboardFlowNode>
-            nodes={nodes}
-            nodeTypes={nodeTypes}
+          <ReactFlow<ArtboardFlowNode | FlowBoxNode | LegendNode>
+            nodes={flow ? flowNodes : nodes}
+            nodeTypes={flow ? flowNodeTypes : nodeTypes}
             onNodesChange={onNodesChange}
             nodesDraggable={false}
             nodesConnectable={false}
@@ -545,8 +609,9 @@ function Surface({
           previewBox={preview !== null && preview.kind === "resize" ? preview.box : null}
           // On a variant sheet the cells are laid out by the view, so a distance to the edge would mean nothing.
           hideDistance={located !== null && isSheetArtboard(located.artboard, ctx)}
+          outlineOnly={flow !== null}
           // A state's cell is a copy: its size is the variant's, changed on the Default cell, so it has no handles to drag.
-          onHandleDown={onIntent && !handMode && located?.state === undefined ? gestures.startResize : undefined}
+          onHandleDown={!flow && onIntent && !handMode && located?.state === undefined ? gestures.startResize : undefined}
           {...(onAsk ? { onAsk } : {})}
           {...(askReason !== undefined ? { askReason } : {})}
         />
@@ -559,6 +624,7 @@ function Surface({
             agent={agent}
             quickBar={quick !== null}
             hidden={preview !== null}
+            belowFirst={flow !== null}
           />
         ) : null}
         {editTarget !== null ? (

@@ -8,9 +8,9 @@ import { RequestList } from "./RequestList.tsx";
 /** Below this pane height the starter chips go first: the bar must never cover the canvas's controls. */
 export const CHIPS_MIN_PANE_HEIGHT = 520;
 
-export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string };
+export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string } | { kind: "step"; name: string };
 
-const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : "Board");
+const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : scope.kind === "step" ? "Step" : "Board");
 
 const NOTE = "Agents suggest. You decide what is applied.";
 const chip =

@@ -11,8 +11,10 @@ import {
   stepsAlreadyApplied,
   touchedNodeIds,
   walkNodes,
+  type Board,
   type BoardOperation,
   type EditStep,
+  type Node,
   type Project,
 } from "@atelier/schema";
 import type {
@@ -468,4 +470,73 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
 /** Rejection shaped like Electron's wrapper around a handler error. */
 export function ipcError(channel: string, name: string, message: string): Error {
   return new Error(`Error invoking remote method '${channel}': ${name}: ${message}`);
+}
+
+// ---- a project with a Flows board, for the flow view's tests ----
+
+type FlowStepSpec = [id: string, name: string, screen: string | null];
+const frameNode = (id: string, name: string, children: Node[] = [], size: Node["size"] = { w: "hug", h: "hug" }): Node => ({ id, type: "frame", name, size, style: {}, children });
+const stepNode = (id: string, name: string): Node => ({
+  ...frameNode(id, name, [{ id: `${id}-name`, type: "text", name: "Name", text: name, size: { w: "fill", h: "hug" }, style: {}, children: [] }], { w: 112, h: 76 }),
+});
+
+/**
+ * A project shaped like the checkout sample: a Screens board with eight screens and a Flows board with two flows (a
+ * loop back, a branch with no screen, a branch that stops). Names are plain words of our own. `edit` is the in-memory
+ * edit the mock applies, so tests run the real engine.
+ */
+export function makeFlowProject(): Project {
+  const screenIds = ["sign-in", "basket", "address", "pay", "done", "basket-empty", "pay-refused", "status"];
+  const screens: Board = {
+    id: "screens",
+    kind: "screens",
+    name: "Screens",
+    chatIds: [],
+    root: frameNode(
+      "screens-root",
+      "Screens",
+      screenIds.map((id) => frameNode(id, id.replace(/-/g, " "), [{ id: `${id}-t`, type: "text", name: "Title", text: id, size: { w: "hug", h: "hug" }, style: {}, children: [] }], { w: 390, h: 844 })),
+    ),
+  };
+  const buying: FlowStepSpec[] = [
+    ["st-sign-in", "Sign in", "sign-in"],
+    ["st-basket", "Basket", "basket"],
+    ["st-address", "Address", "address"],
+    ["st-pay", "Pay", "pay"],
+    ["st-done", "Thank you", "done"],
+    ["st-empty", "Empty basket", "basket-empty"],
+    ["st-refused", "Card refused", "pay-refused"],
+    ["st-help", "Ask for help", null],
+  ];
+  const account: FlowStepSpec[] = [
+    ["st-welcome", "Welcome back", "sign-in"],
+    ["st-parcel", "Parcel status", "status"],
+  ];
+  const edge = (id: string, from: string, to: string, label?: string, kind?: "return") => ({ id, from, to, ...(label !== undefined ? { label } : {}), ...(kind !== undefined ? { kind } : {}) });
+  const flows: Board = {
+    id: "flows",
+    kind: "flow",
+    name: "Flows",
+    chatIds: [],
+    root: frameNode("flows-root", "Flows", [
+      frameNode("buying", "Buying", buying.map(([id, name]) => stepNode(id, name))),
+      frameNode("account", "Account", account.map(([id, name]) => stepNode(id, name))),
+    ]),
+    flow: {
+      edges: [
+        edge("edge-1", "st-sign-in", "st-basket"),
+        edge("edge-2", "st-basket", "st-address"),
+        edge("edge-3", "st-address", "st-pay"),
+        edge("edge-4", "st-pay", "st-done"),
+        edge("edge-5", "st-basket", "st-empty", "Takes out the last item"),
+        edge("edge-6", "st-pay", "st-refused", "Refused"),
+        edge("edge-7", "st-refused", "st-pay", "Other card", "return"),
+        edge("edge-8", "st-refused", "st-basket", "Change items"),
+        edge("edge-9", "st-refused", "st-help"),
+        edge("edge-10", "st-welcome", "st-parcel", "Follow the parcel"),
+      ],
+      screens: Object.fromEntries([...buying, ...account].flatMap(([id, , screen]) => (screen === null ? [] : [[id, { boardId: "screens", nodeId: screen }]]))),
+    },
+  };
+  return makeProject({ boards: [screens, flows] });
 }

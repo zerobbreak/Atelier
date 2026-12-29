@@ -110,21 +110,21 @@ const own = (table: unknown, key: string): unknown => (isRecord(table) && Object
 const names = (table: unknown): string[] => (isRecord(table) ? Object.keys(table).filter((k) => /^[\w-]+$/.test(k)) : []);
 
 /** The first of `wanted` that the project has in a token group, as a reference ("color.line"), else null. */
-function firstOf(tokens: Tokens, group: "color" | "radius" | "type", wanted: readonly string[]): string | null {
+export function firstOf(tokens: Tokens, group: "color" | "radius" | "type", wanted: readonly string[]): string | null {
   const have = names(own(tokens, group));
   const hit = wanted.find((w) => have.includes(w));
   return hit === undefined ? null : `${group}.${hit}`;
 }
 
 /** The space token closest to a size in px, as a reference, or null when the project has none. */
-function spaceNear(tokens: Tokens, px: number): string | null {
+export function spaceNear(tokens: Tokens, px: number): string | null {
   const list = spaceTokens(tokens).filter((t) => /^[\w-]+$/.test(t.name));
   if (list.length === 0) return null;
   const best = [...list].sort((a, b) => Math.abs(a.value - px) - Math.abs(b.value - px))[0]!;
   return `space.${best.name}`;
 }
 
-const when = <T>(value: T | null, make: (v: T) => Record<string, string | number>): Record<string, string | number> => (value === null ? {} : make(value));
+export const when = <T>(value: T | null, make: (v: T) => Record<string, string | number>): Record<string, string | number> => (value === null ? {} : make(value));
 
 /** A new cluster for a board with nothing on it: a title, the frame that holds the notes, and one empty note. */
 export function addClusterOps(board: Board, tokens: Tokens, tail: string): ResearchPlan {

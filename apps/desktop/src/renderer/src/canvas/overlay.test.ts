@@ -91,6 +91,13 @@ describe("revealDelta with the prompt bar in the way", () => {
 });
 
 describe("placeCard", () => {
+  it("tries below first when asked, and still goes above when there is no room below", () => {
+    const size = { w: 200, h: 100 };
+    const room = { w: 800, h: 600 };
+    expect(placeCard({ x: 300, y: 300, w: 100, h: 40 }, size, room, { belowFirst: true }).side).toBe("below");
+    expect(placeCard({ x: 300, y: 400, w: 100, h: 40 }, size, room, { belowFirst: true, reserveBottom: 150 }).side).toBe("above");
+  });
+
   const card = { w: 304, h: 150 };
 
   it("goes above the selection, centred, when there is room", () => {

@@ -27,7 +27,7 @@ function dimension(stored: unknown, measured: number | null): number | null {
  * is scaled by 1/zoom and made zoom times as wide, so it still lines up with the artboard's edge. It is its own
  * component so that a zoom re-renders this label and nothing else.
  */
-function ArtboardLabel({ id, name, size, count }: { id: string; name: string; size: string | null; count?: string | undefined }) {
+export function ArtboardLabel({ id, name, size, count }: { id: string; name: string; size: string | null; count?: string | undefined }) {
   const zoom = useViewportStore((s) => s.transform[2]);
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return (

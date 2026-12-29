@@ -86,16 +86,17 @@ export const CARD_GAP = 12;
 /**
  * The suggestion card sits above the selection, else below, else beside it, else inside it. It stays inside the pane
  * (EDGE from each side) and out of `reserveBottom` (the prompt bar's room) when it can. `aboveGap` and `belowGap` say
- * how much the selection's own chips take (the quick bar above it, the size chip below it). With no good place the
+ * how much the selection's own chips take (the quick bar above it, the size chip below it). `belowFirst` tries below
+ * before above (on the flow view the arrows that a suggestion changes come in from above). With no good place the
  * card still stays inside the pane: it then covers part of the selection, which is better than being cut off.
  */
 export function placeCard(
   box: Rect,
   card: Size,
   pane: Size,
-  options: { reserveBottom?: number; aboveGap?: number; belowGap?: number } = {},
+  options: { reserveBottom?: number; aboveGap?: number; belowGap?: number; belowFirst?: boolean } = {},
 ): CardPlace {
-  const { reserveBottom = 0, aboveGap = CARD_GAP, belowGap = CARD_GAP } = options;
+  const { reserveBottom = 0, aboveGap = CARD_GAP, belowGap = CARD_GAP, belowFirst = false } = options;
   const clampX = (x: number) => clamp(x, EDGE, pane.w - card.w - EDGE);
   const clampY = (y: number) => clamp(y, EDGE, pane.h - card.h - EDGE);
   const centredX = clampX(box.x + box.w / 2 - card.w / 2);
@@ -112,6 +113,7 @@ export function placeCard(
     make("right", box.x + box.w + CARD_GAP, centredY),
     make("left", box.x - CARD_GAP - card.w, centredY),
   ];
+  if (belowFirst) candidates.unshift(...candidates.splice(1, 1));
   const inside = (c: CardPlace, bottom: number) =>
     c.x >= EDGE && c.y >= EDGE && c.x + card.w <= pane.w - EDGE && c.y + card.h <= pane.h - bottom - EDGE;
   const roomy = candidates.find((c) => inside(c, reserveBottom));

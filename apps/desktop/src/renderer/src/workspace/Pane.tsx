@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { artboardsOf } from "@atelier/schema";
-import type { Board, Node } from "@atelier/schema";
+import type { Board, BoardFlowReport, FlowArrow, Node } from "@atelier/schema";
 import type { AgentCanvas } from "../canvas/AgentLayer.tsx";
 import { useSize } from "../canvas/useSize.ts";
 import { CanvasSurface } from "../canvas/CanvasSurface.tsx";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
+import { changedArrows } from "../canvas/flowCanvas.ts";
+import type { ArrowPick, FlowCanvas } from "../canvas/flowCanvas.ts";
 import type { InsertKind, Intent } from "../canvas/intents.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import type { RenderContext } from "../canvas/render/index.ts";
@@ -22,6 +24,19 @@ export type PaneModel = {
   /** The board's root has nothing on it. */
   empty: boolean;
   located: Located | null;
+};
+
+/** A pane that draws its Flows board as steps and arrows: the report it draws, and what the person can do on it. */
+export type FlowPane = {
+  report: BoardFlowReport;
+  /** While a suggestion is compared: the report of the board as it would be. */
+  previewReport: BoardFlowReport | null;
+  selectedArrow: ArrowPick | null;
+  onSelectArrow: (boardId: string, flowIndex: number, arrow: FlowArrow) => void;
+  /** Drawn from one step to another by dragging: the first two are the flow's position and the step ids. */
+  onConnect: (boardId: string, flowIndex: number, from: string, to: string) => void;
+  /** The Frame tool was clicked on the flow view: add a step (to the flow at this artboard position, else the first). */
+  onAddStep: (boardId: string, artboardIndex: number | null) => void;
 };
 
 export const boardTitle = (board: Board): string => (board.name.trim() === "" ? "Untitled board" : board.name);
@@ -64,6 +79,8 @@ export function Pane({
   quotesOnly = false,
   onShowAll,
   onAddCluster,
+  flow = null,
+  onTurnOnFlow,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -112,6 +129,10 @@ export function Pane({
   onShowAll?: (boardId: string) => void;
   /** Research board with nothing on it: "Add a cluster". */
   onAddCluster?: (boardId: string) => void;
+  /** A Flows board shown as steps and arrows. Without it the board is the ordinary canvas. */
+  flow?: FlowPane | null;
+  /** A Flows board shown as the ordinary canvas: the quiet line "Draw arrows between steps" turns the flow view on. */
+  onTurnOnFlow?: (boardId: string) => void;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -153,6 +174,20 @@ export function Pane({
   const drawCtx = useMemo<RenderContext>(() => (quotesShown ? { ...baseCtx, quotes: quoteIds(clusters) } : baseCtx), [quotesShown, baseCtx, clusters]);
   // While only the quotes are shown the canvas is a view: nothing is drawn, moved or typed into what can't be seen.
   const editable = !previewing && !quotesShown;
+
+  // The flow view: the same canvas, drawing the report. While a suggestion is compared it draws the board as it would be,
+  // with the arrows that changed marked, and nothing on it can be changed.
+  const flowCanvas = useMemo<FlowCanvas | null>(() => {
+    if (flow === null) return null;
+    const shown = previewing && flow.previewReport !== null ? flow.previewReport : flow.report;
+    return {
+      report: shown,
+      selectedArrow: flow.selectedArrow,
+      onSelectArrow: (flowIndex, arrow) => flow.onSelectArrow(boardId, flowIndex, arrow),
+      ...(editable ? { onConnect: (flowIndex: number, from: string, to: string) => flow.onConnect(boardId, flowIndex, from, to), onAddStep: (at: number | null) => flow.onAddStep(boardId, at) } : {}),
+      ...(previewing && flow.previewReport !== null ? { changed: changedArrows(flow.report, flow.previewReport) } : {}),
+    };
+  }, [flow, previewing, editable, boardId]);
 
   return (
     <section
@@ -209,6 +244,17 @@ export function Pane({
             </button>
           </div>
         </div>
+      ) : empty && board.kind === "flow" ? (
+        <div className="flex flex-1 items-center justify-center bg-ground p-8">
+          <div className="flex max-w-[44ch] flex-col items-center text-center">
+            <p className="text-[16px] font-semibold">There are no flows on this board yet</p>
+            <p className="mt-1 text-[14px] leading-[22px] text-ink-muted">A flow is a row of steps joined by arrows. Add one, then name the steps and join them.</p>
+            <button type="button" onClick={() => onAddFrame(boardId)} className={`${btnPrimary("lg")} mt-4`}>
+              <FrameToolIcon />
+              Add a flow
+            </button>
+          </div>
+        </div>
       ) : empty ? (
         <div className="flex flex-1 items-center justify-center bg-ground p-8">
           <div className="flex max-w-[44ch] flex-col items-center text-center">
@@ -224,7 +270,7 @@ export function Pane({
         </div>
       ) : (
         <CanvasSurface
-          key={board.id}
+          key={`${board.id}:${flowCanvas !== null ? "flow" : "canvas"}`}
           board={shownBoard}
           artboards={shownArtboards}
           ctx={drawCtx}
@@ -238,7 +284,8 @@ export function Pane({
           onActivate={activate}
           label={`Canvas: ${title}`}
           focusMode={focusMode}
-          holdArrows={!previewing && located !== null && located.ancestors.length === 0}
+          holdArrows={flowCanvas === null && !previewing && located !== null && located.ancestors.length === 0}
+          flow={flowCanvas}
           tool={editable ? tool : "move"}
           {...(editable ? { onIntent: intent, onRefuse, onInserted: inserted } : {})}
           {...(counts !== undefined ? { counts } : {})}
@@ -247,6 +294,31 @@ export function Pane({
           {...(askReason !== undefined ? { askReason } : {})}
         />
       )}
+      {flow !== null && flowCanvas !== null && !previewing ? (
+        <button
+          type="button"
+          data-testid="add-step"
+          aria-disabled={editable ? undefined : "true"}
+          title={editable ? "Add a step to the flow (the Frame tool does the same on a click)" : "A preview is only a picture. Stop it to add a step"}
+          onClick={() => {
+            if (editable) flow.onAddStep(boardId, null);
+          }}
+          className={`absolute top-3 right-3 z-30 flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium shadow-float ${editable ? "cursor-pointer text-ink hover:bg-ground" : "cursor-not-allowed text-ink-muted opacity-60"}`}
+        >
+          <FrameToolIcon size={14} />
+          Add step
+        </button>
+      ) : null}
+      {flowCanvas === null && !empty && board.kind === "flow" && onTurnOnFlow ? (
+        <button
+          type="button"
+          data-testid="turn-on-flow"
+          onClick={() => onTurnOnFlow(boardId)}
+          className="absolute top-3 left-3 z-30 h-8 cursor-pointer rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-muted shadow-float hover:bg-ground hover:text-ink"
+        >
+          Draw arrows between steps
+        </button>
+      ) : null}
       {previewing ? (
         <div
           role="status"

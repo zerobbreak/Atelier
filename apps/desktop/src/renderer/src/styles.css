@@ -167,3 +167,15 @@ body {
 .atelier-tree input {
   user-select: text;
 }
+
+/* The flow view: a step is a button, an arrow is a focusable group. Focus makes an arrow thicker and rings it in the accent. */
+.atelier-canvas [data-flow-step] {
+  cursor: pointer;
+}
+.atelier-arrow {
+  outline: none;
+}
+.atelier-arrow:focus-visible .atelier-arrow-line {
+  stroke-width: 3.2px;
+  filter: drop-shadow(0 0 2px #b84a22);
+}

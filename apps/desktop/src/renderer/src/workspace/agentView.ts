@@ -90,7 +90,14 @@ export function boardWithSuggestions(project: Project, list: readonly AgentSugge
 }
 
 /** Up to three starting points for the text field, by what is selected. They only fill the field in. */
-export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string, researchPart?: "cluster" | "note" | null): string[] {
+export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string, researchPart?: "cluster" | "note" | "step" | "arrow" | null, arrow?: string): string[] {
+  if (boardKind === "flow") {
+    if (researchPart === "step") return ["Suggest what comes next", "Check this step's screen", "Suggest a clearer name"];
+    // A request can point at a part but not at an arrow, so its words say which one.
+    if (researchPart === "arrow" && arrow !== undefined) return [`Label the arrow from ${arrow}`, `Check the arrow from ${arrow}`];
+    if (node === null) return ["Look over the flows", "Find steps with no way on", "Suggest a missing step"];
+    if (isArtboard) return ["Review this flow", "Find dead ends", "Suggest a missing step"];
+  }
   if (boardKind === "research") {
     if (researchPart === "cluster") return ["Summarise this cluster", "Find the strongest quote", "Suggest a clearer name"];
     if (researchPart === "note") return ["Tighten this quote", "Check the source", "Suggest a better cluster"];

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardKind, ComponentInfo, ComponentInstance, Project, Theme } from "@atelier/schema";
-import { artboardsOf, buildComponentIndex, findNode, instancesByComponent, walkNodes } from "@atelier/schema";
+import type { BoardFlowReport } from "@atelier/schema";
+import { artboardsOf, buildComponentIndex, checkFlows, findNode, flowCountsLine, instancesByComponent, walkNodes } from "@atelier/schema";
 import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
@@ -28,6 +29,12 @@ import { boardStats, clusterFor, clustersOf, linksOf, noteFor, statsLine } from 
 import type { BoardLinkRow, Note } from "./researchView.ts";
 import { componentPicks, scopeName } from "./componentView.ts";
 import { InspectorPanel } from "./InspectorPanel.tsx";
+import { FlowChecksPanel, FlowInspector } from "./FlowInspector.tsx";
+import type { RunFlow } from "./FlowInspector.tsx";
+import { addArrowOps, addStepOps, removeArrowOps } from "./flowOps.ts";
+import type { FlowPlan } from "./flowOps.ts";
+import { arrowEnds, findArrow, flowViewOn, stepHolding, stepOf } from "./flowView.ts";
+import type { FlowPane } from "./Pane.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { boardTitle, Pane } from "./Pane.tsx";
 import type { PaneModel } from "./Pane.tsx";
@@ -49,6 +56,7 @@ import { freshNodeId, insertProblem, pinUnplaced, planIntent } from "./gestureOp
 import { NewBoardDialog } from "./NewBoardDialog.tsx";
 import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
 import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
+import type { CommitOutcome } from "./inputs.tsx";
 import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
 import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
 import { SuggestedTab, SuggestionItem } from "./SuggestedTab.tsx";
@@ -69,13 +77,19 @@ function countOf(board: Board): number {
   return isEmptyRoot(board.root) ? 0 : artboardsOf(board).length;
 }
 
-function modelFor(board: Board | undefined, selection: Selection | null): (PaneModel & { layerCount: number }) | null {
+function modelFor(board: Board | undefined, selection: Selection | null, asFlow: boolean): (PaneModel & { layerCount: number }) | null {
   if (board === undefined) return null;
   const empty = isEmptyRoot(board.root);
   const artboards = empty ? [] : artboardsOf(board);
   let layerCount = 0;
   for (const artboard of artboards) for (const _ of walkNodes(artboard)) layerCount++;
-  return { board, artboards, empty, located: locate(artboards, selection), layerCount };
+  let located = locate(artboards, selection);
+  // On the flow view a step is one box: a part inside it (found by search, or chosen by an agent) is the step. Everything
+  // that acts on the selection (the inspector, Delete, a request to an agent, the outline) then acts on the step.
+  if (asFlow && located !== null && located.ancestors.length >= 2) {
+    located = { ...located, node: located.ancestors[1]!, ancestors: [located.artboard], parent: located.artboard };
+  }
+  return { board, artboards, empty, located, layerCount };
 }
 
 /**
@@ -133,6 +147,10 @@ export function Workspace({
   const requestCount = useRef(0);
   // "Show quotes only" on a Research board: a view switch for reading. It is kept here, in memory, per board. Nothing
   // is saved, and it is off again the next time the app starts.
+  // Flows boards drawn as steps and arrows because the person asked (a board with arrows saved is drawn so anyway). Not saved.
+  const [flowOn, setFlowOn] = useState<ReadonlySet<string>>(() => new Set());
+  // The arrow that is selected: by board and id, so it follows the file (an arrow that is gone selects nothing).
+  const [arrowSel, setArrowSel] = useState<{ boardId: string; id: string; index: number | null } | null>(null);
   const [quotesOnly, setQuotesOnly] = useState<ReadonlySet<string>>(() => new Set());
   const setQuotes = useCallback((id: string, on: boolean) => {
     setQuotesOnly((before) => {
@@ -183,10 +201,47 @@ export function Workspace({
   const board1 = split ? boardsById.get(visible[1]!) : undefined;
   const selection0 = board0 ? (own(state.selections, board0.id) ?? null) : null;
   const selection1 = board1 ? (own(state.selections, board1.id) ?? null) : null;
-  const model0 = useMemo(() => modelFor(board0, selection0), [board0, selection0]);
-  const model1 = useMemo(() => modelFor(board1, selection1), [board1, selection1]);
+  const view0 = board0 !== undefined && flowViewOn(board0, flowOn);
+  const view1 = board1 !== undefined && flowViewOn(board1, flowOn);
+  const model0 = useMemo(() => modelFor(board0, selection0, view0), [board0, selection0, view0]);
+  const model1 = useMemo(() => modelFor(board1, selection1, view1), [board1, selection1, view1]);
   const models = [model0, model1] as const;
   const focusedModel = models[focusIndex] ?? model0;
+
+  // ---- the flow view: a Flows board drawn as steps and arrows. One report per pane; every number on screen reads it. ----
+  const report0 = useMemo(() => (board0 && flowViewOn(board0, flowOn) ? checkFlows(project, board0) : null), [project, board0, flowOn]);
+  const report1 = useMemo(() => (board1 && flowViewOn(board1, flowOn) ? checkFlows(project, board1) : null), [project, board1, flowOn]);
+  const reports = [report0, report1] as const;
+  // Once a board has been shown as steps and arrows it stays so: the file forgets its `flow` when the last arrow or screen goes.
+  useEffect(() => {
+    const now = [board0, board1].filter((b): b is Board => b !== undefined && b.kind === "flow" && flowViewOn(b, flowOn) && !flowOn.has(b.id));
+    if (now.length > 0) setFlowOn((before) => new Set([...before, ...now.map((b) => b.id)]));
+  }, [board0, board1, flowOn]);
+  // An arrow that is not on the board any more selects nothing.
+  useEffect(() => {
+    if (arrowSel === null) return;
+    const report = board0?.id === arrowSel.boardId ? report0 : board1?.id === arrowSel.boardId ? report1 : null;
+    if (report !== null && findArrow(report, arrowSel.id, arrowSel.index) === null) setArrowSel(null);
+  }, [arrowSel, board0, board1, report0, report1]);
+  // What each pane's canvas is given. The actions are read from a ref, so these keep their identity while only the prompt bar
+  // or the zoom changes, and thousands of steps are not drawn again for it.
+  const flowActs = useRef<{
+    selectArrow: (boardId: string, flowIndex: number, arrow: { id: string; index: number }) => void;
+    connect: (boardId: string, from: string, to: string) => Promise<CommitOutcome>;
+    add: (boardId: string, at: number | null) => void;
+  } | null>(null);
+  const focusReport = reports[focusIndex] ?? report0;
+  // The selected arrow, when it is on the focused board and still there.
+  const liveArrow = focusReport !== null && arrowSel !== null && focusedModel?.board.id === arrowSel.boardId && findArrow(focusReport, arrowSel.id, arrowSel.index) !== null;
+  const flowTools: Partial<Record<ToolId, string>> | undefined =
+    focusReport === null
+      ? undefined
+      : {
+          shape: "The flow view only has steps and arrows. Draw shapes on a screen.",
+          text: "The flow view only has steps and arrows. A step's words are its name: rename it in the inspector.",
+        };
+  // A tool that is off on this board is not the tool in use (Shape chosen on a screen, then a flow board opened).
+  const activeTool: ToolId = flowTools?.[state.tool] !== undefined ? "move" : state.tool;
 
   const tokens = project.brain.tokens;
   // The components are looked up once per project change, not once per drawn node.
@@ -212,6 +267,7 @@ export function Workspace({
   const select = useCallback(
     (id: string, selection: Selection | null, fromPanel = false) => {
       dispatch({ type: "select", boardId: id, selection });
+      setArrowSel(null);
       setLost(false);
       setMovedTo(null);
       if (fromPanel) setFocusToken((n) => n + 1);
@@ -348,6 +404,8 @@ export function Workspace({
       endCompare();
       return true;
     }
+    // On the flow view the flows are placed by the view, so an arrow key pans instead of moving one.
+    if (focusReport !== null) return false;
     if (selectedBoard === null || selectedLocated === null || selectedLocated.ancestors.length !== 0) return false;
     const nodeId = selectedLocated.node.id;
     const found = findInBoard(selectedBoard, nodeId);
@@ -451,11 +509,101 @@ export function Workspace({
     [dispatch],
   );
 
+  // ---- the flow view: steps and arrows ----
+  /** Saves what a plan makes as one edit (one undo step). A string says why it was refused; nothing to save is fine. */
+  const runFlow = useCallback(
+    async (id: string, build: (board: Board) => FlowPlan, options?: { select?: string }): Promise<CommitOutcome> => {
+      flushRef.current();
+      const board = boardsRef.current.get(id);
+      if (board === undefined) return "That board isn't in the project any more.";
+      const pre = build(board);
+      if (!pre.ok) return pre.reason;
+      if (pre.ops.length === 0) return true;
+      return editingRef.current.send(
+        id,
+        (b) => {
+          const r = build(b);
+          if (!r.ok) throw new EditRefused(r.reason);
+          return r.ops;
+        },
+        options,
+      );
+    },
+    [],
+  );
+  /** A step on the flow view: the Frame tool's click, the Add step button, or the empty board's first flow. */
+  const addStep = useCallback(
+    async (id: string, artboardIndex: number | null) => {
+      const tail = newTail();
+      // A board that has steps is drawn as steps (its first arrow is what makes the file say so).
+      setFlowOn((before) => (before.has(id) ? before : new Set(before).add(id)));
+      const outcome = await runFlow(id, (b) => addStepOps(b, tokensRef.current, artboardIndex, tail), { select: `step-${tail}` });
+      if (typeof outcome === "string") editingRef.current.report(outcome);
+      else if (outcome) dispatch({ type: "set-tool", tool: "move" });
+    },
+    [runFlow, dispatch],
+  );
+  /** An arrow drawn from one step onto another: it is saved, and selected so its label can be typed. */
+  const connectSteps = async (id: string, from: string, to: string, report = true): Promise<CommitOutcome> => {
+    if (compareRef.current !== null) {
+      endCompare();
+      return true;
+    }
+    let edge: string | null = null;
+    const outcome = await runFlow(id, (b) => {
+      const r = addArrowOps(b, from, to);
+      if (r.ok) edge = r.edge ?? null;
+      return r;
+    });
+    if (typeof outcome === "string") {
+      if (report) editingRef.current.report(outcome);
+      return outcome;
+    }
+    if (outcome && edge !== null) {
+      dispatch({ type: "select", boardId: id, selection: null });
+      setArrowSel({ boardId: id, id: edge, index: null });
+    }
+    return outcome;
+  };
+  const selectArrow = (id: string, _flowIndex: number, arrow: { id: string; index: number }) => {
+    if (compareRef.current !== null) endCompare();
+    dispatch({ type: "select", boardId: id, selection: null });
+    setArrowSel({ boardId: id, id: arrow.id, index: arrow.index });
+    setLost(false);
+    const at = visibleRef.current.indexOf(id);
+    if (at === 0 || at === 1) dispatch({ type: "focus-pane", pane: at });
+  };
+  /** Delete on a selected arrow: it goes, and the keyboard stays on the canvas. */
+  const deleteArrow = (): boolean => {
+    if (!liveArrow || arrowSel === null) return false;
+    if (compareRef.current !== null) {
+      endCompare();
+      return true;
+    }
+    const { boardId: id, id: arrowId } = arrowSel;
+    void runFlow(id, (b) => removeArrowOps(b, arrowId)).then((outcome) => {
+      if (typeof outcome === "string") editingRef.current.report(outcome);
+      else {
+        setArrowSel(null);
+        controllers.current[focusIndex]?.focus();
+      }
+    });
+    return true;
+  };
+
+  flowActs.current = {
+    selectArrow,
+    connect: (id, from, to) => connectSteps(id, from, to),
+    add: (id, at) => void addStep(id, at ?? own(state.selections, id)?.artboardIndex ?? null),
+  };
+
   /** The empty board's first frame: no place of its own, the canvas puts it. */
   const addFirstFrame = useCallback(
     (id: string) => {
       const board = boardsRef.current.get(id);
       if (board === undefined) return;
+      // A Flows board starts with a flow holding a first step, not with a plain frame.
+      if (board.kind === "flow") return void addStep(id, null);
       const nodeId = freshNodeId(board, "frame");
       const intent: Intent = { kind: "new-artboard", id: nodeId, x: 0, y: 0, placements: [] };
       // A second press (a double click, a held key) finds the board no longer empty and adds nothing.
@@ -474,11 +622,13 @@ export function Workspace({
           if (saved) dispatch({ type: "set-tool", tool: "move" });
         });
     },
-    [dispatch],
+    [dispatch, addStep],
   );
 
   /** Frame (F) on a board with nothing on it adds the first frame at once: there is no canvas to draw on yet. */
   const chooseTool = (tool: ToolId) => {
+    const why = flowTools?.[tool];
+    if (why !== undefined) return void editing.report(why);
     if (focusedModel?.empty && (tool === "frame" || tool === "shape" || tool === "text")) {
       if (tool === "frame") addFirstFrame(focusedModel.board.id);
       else editing.report("This board has no frame yet. Add one first with Frame (F): shapes and text go inside a frame.");
@@ -513,7 +663,9 @@ export function Workspace({
   const insertReason: string | null =
     focusedModel === null || focusedModel === undefined
       ? "There is no board to add it to"
-      : filteringFocused
+      : focusReport !== null
+        ? "The flow view only has steps and arrows. Add components to a screen"
+        : filteringFocused
         ? "Only the quotes are shown. Turn off Show quotes only first, so you can see where it goes"
         : insertAt === null
         ? "Select a frame on the board first: the component goes inside it"
@@ -535,6 +687,7 @@ export function Workspace({
   const dragOver = (spot: PointerSpot | null, spec: DropSpec) => {
     if (compareRef.current !== null || filteringFocused) return;
     const pane = spot === null ? null : paneAt(spot.target);
+    if (pane !== null && reports[pane] !== null) return;
     if (dropPane.current !== null && dropPane.current !== pane) controllers.current[dropPane.current]?.previewDrop(null, spec);
     dropPane.current = pane;
     if (pane !== null && spot !== null) controllers.current[pane]?.previewDrop(spot, spec);
@@ -547,6 +700,10 @@ export function Workspace({
     }
     const pane = paneAt(spot.target);
     if (pane === null) return; // let go over a panel: nothing to say
+    if (reports[pane] !== null) {
+      editing.report("The flow view only has steps and arrows. Drop the component on a screen.");
+      return;
+    }
     if (filteringFocused) {
       editing.report("Only the quotes are shown. Turn off Show quotes only first, so you can see where the component goes.");
       return;
@@ -649,6 +806,37 @@ export function Workspace({
         : { tokens, theme, components: buildComponentIndex({ ...project, boards: project.boards.map((b) => (b.id === compare.boardId ? compare.board : b)) }) },
     [compare, project, tokens, theme],
   );
+  // The flow view of the previewed board: its report, from the project as it would be (so a step's screen is judged there too).
+  const comparedReport = useMemo(
+    () =>
+      compare === null || !((board0?.id === compare.boardId && report0 !== null) || (board1?.id === compare.boardId && report1 !== null))
+        ? null
+        : checkFlows({ ...project, boards: project.boards.map((b) => (b.id === compare.boardId ? compare.board : b)) }, compare.board),
+    [compare, project, board0, board1, report0, report1],
+  );
+  const comparedFor = (board: Board | undefined): BoardFlowReport | null => (board !== undefined && compare !== null && compare.boardId === board.id ? comparedReport : null);
+  const paneOf = (board: Board | undefined, report: BoardFlowReport | null): FlowPane | null => {
+    if (board === undefined || report === null) return null;
+    const found = arrowSel !== null && arrowSel.boardId === board.id ? findArrow(report, arrowSel.id, arrowSel.index) : null;
+    return {
+      report,
+      previewReport: comparedFor(board),
+      selectedArrow: found === null ? null : { flowIndex: found.flowIndex, index: found.arrow.index, id: found.arrow.id },
+      onSelectArrow: (id, flowIndex, arrow) => flowActs.current?.selectArrow(id, flowIndex, arrow),
+      onConnect: (id, _flowIndex, from, to) => void flowActs.current?.connect(id, from, to),
+      onAddStep: (id, at) => flowActs.current?.add(id, at),
+    };
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const flowPane0 = useMemo(() => paneOf(board0, report0), [board0, report0, arrowSel, compare, comparedReport]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const flowPane1 = useMemo(() => paneOf(board1, report1), [board1, report1, arrowSel, compare, comparedReport]);
+  const flowPanes = [flowPane0, flowPane1] as const;
+  // The flow view's layers: a step is one row with nothing under it (its parts are drawn inside it, not listed).
+  const flowLayerArtboards = useMemo(
+    () => (focusReport === null ? null : (focusedModel?.artboards ?? []).map((a) => ({ ...a, children: Array.isArray(a.children) ? a.children.map((c) => ({ ...c, children: [] })) : [] }))),
+    [focusReport, focusedModel],
+  );
   useEffect(() => {
     epoch.current += 1;
     setCompare(null);
@@ -720,7 +908,10 @@ export function Workspace({
     endCompare();
     select(boardId, selection);
     const at = visibleRef.current.indexOf(boardId);
-    controllers.current[at === -1 ? focusIndex : at]?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }));
+    // On the flow view a part inside a step is shown by the step's card.
+    const report = reports[at === -1 ? focusIndex : at] ?? null;
+    const shown = report === null ? selection.id : (stepHolding(report, selection.id)?.id ?? selection.id);
+    controllers.current[at === -1 ? focusIndex : at]?.reveal(selection.artboardIndex, domIdOf({ id: shown }));
   };
   /** Goes to a part of any board: opens the board, selects the part and fits its artboard. With no part, just the board. */
   const goToPart = (boardId: string, nodeId: string | null) => {
@@ -886,6 +1077,10 @@ export function Workspace({
         dispatch({ type: "set-tool", tool: "move" });
         return true;
       }
+      if (liveArrow) {
+        setArrowSel(null);
+        return true;
+      }
       const model = focusedModel;
       if (model?.located) {
         const { located, artboards } = model;
@@ -902,8 +1097,14 @@ export function Workspace({
     space: setSpaceHeld,
     undo: doUndo,
     redo: doRedo,
-    deleteSelection: () => wholePart(deleteOps),
-    duplicate: () => wholePart(duplicateOps),
+    deleteSelection: () => (liveArrow ? deleteArrow() : wholePart(deleteOps)),
+    duplicate: () => {
+      if (liveArrow) {
+        editing.report("An arrow can't be duplicated. Draw another one between two steps.");
+        return true;
+      }
+      return wholePart(duplicateOps);
+    },
     rename: () => {
       if (selectedLocated === null) return false;
       requestField("name");
@@ -987,7 +1188,7 @@ export function Workspace({
       ? `The board you were on is no longer in the project. Showing ${movedTo}.`
       : located ? `Selected ${labelFor(located.node)}` : "";
   const zoomPercent = zooms[focusIndex];
-  const handMode = state.tool === "hand" || spaceHeld;
+  const handMode = activeTool === "hand" || spaceHeld;
 
   // ---- what the agent parts show for this board ----
   const boardPending = onBoard(pending, focusBoard.id);
@@ -1030,9 +1231,46 @@ export function Workspace({
   const linkRows = focusBoard.kind === "research" ? linksOf(project, focusBoard.id) : [];
   const openLink = (row: BoardLinkRow) => (row.targetNode !== null ? goToPart(row.boardId, row.targetNode) : goToPart(row.boardId, null));
   const linksSlot = focusBoard.kind === "research" ? { count: linkRows.length, content: <LinksPanel rows={linkRows} onOpen={openLink} /> } : undefined;
+  // A Flows board in its flow view: the inspector shows the step, or the arrow, and the Checks tab counts the board's warnings.
+  const flowPicked = focusReport !== null ? stepOf(focusReport, located) : null;
+  const flowArrow = focusReport !== null && arrowSel !== null && arrowSel.boardId === focusBoard.id ? findArrow(focusReport, arrowSel.id, arrowSel.index) : null;
+  const flowSelected = focusReport !== null && located !== null && located.ancestors.length === 0 ? (focusReport.flows.find((f) => f.artboardIndex === located.artboardIndex) ?? null) : null;
+  const flowInspector = focusReport !== null && (located === null || flowPicked !== null || flowSelected !== null);
+  const checksSlot = focusReport !== null ? { count: focusReport.warnings.length, content: <FlowChecksPanel report={focusReport} /> } : undefined;
   const shownTab: InspectorTab =
-    (inspectorTab === "usage" && usageSlot === undefined) || (inspectorTab === "links" && linksSlot === undefined) ? "design" : inspectorTab;
-  const designLabel = researchBoard !== null && cluster !== null ? (note !== null ? "Note" : "Cluster") : undefined;
+    (inspectorTab === "usage" && usageSlot === undefined) ||
+    (inspectorTab === "links" && linksSlot === undefined) ||
+    (inspectorTab === "checks" && checksSlot === undefined)
+      ? "design"
+      : inspectorTab;
+  const designLabel =
+    focusReport !== null
+      ? flowInspector
+        ? flowArrow !== null
+          ? "Arrow"
+          : "Step"
+        : "Flow"
+      : researchBoard !== null && cluster !== null
+        ? note !== null
+          ? "Note"
+          : "Cluster"
+        : undefined;
+  const flowStepSelection = (artboardIndex: number, stepId: string) => {
+    const artboard = focusedModel?.artboards[artboardIndex];
+    if (artboard === undefined) return;
+    select(focusBoard.id, { id: stepId, artboardId: String(artboard.id), artboardIndex }, false);
+    focused()?.reveal(artboardIndex, domIdOf({ id: stepId }));
+  };
+  const flowRun: RunFlow = (build, options) => runFlow(focusBoard.id, build, options);
+  const renameStep = (text: string): Promise<CommitOutcome> => {
+    const target = flowPicked !== null ? flowPicked.step.id : flowSelected !== null ? String(flowSelected.artboard.id) : null;
+    return target === null
+      ? Promise.resolve("There is nothing selected to rename.")
+      : runFlow(focusBoard.id, (b) => {
+          const r = nameOps(b, target, text);
+          return r.ok ? { ok: true, ops: r.ops, select: null } : { ok: false, reason: r.reason };
+        });
+  };
   // The suggestions that are about this cluster: on the cluster itself or on a part inside it.
   const inCluster = (nodeId: string) => cluster !== null && findNode(cluster.artboard, nodeId) !== null;
   const mineHere = cluster === null ? [] : boardPending.filter((s) => inCluster(s.nodeId));
@@ -1121,15 +1359,19 @@ export function Workspace({
   const canvasFor = (index: PaneIndex, model: PaneModel): AgentCanvas => {
     const here = onBoard(pending, model.board.id);
     const selectedId = model.located === null ? null : model.located.node.id;
+    // On the flow view a part inside a step shows on the step's card, so everything is told by the step that holds it.
+    const report = reports[index];
+    const placeOf = (nodeId: string) => (report === null ? nodeId : (stepHolding(report, nodeId)?.id ?? nodeId));
     const seen = new Set<string>();
     const markers: AgentCanvas["markers"] = [];
     for (const s of here) {
-      if (s.nodeId === selectedId || seen.has(s.nodeId)) continue;
-      seen.add(s.nodeId);
-      const node = model.artboards.map((a) => findNode(a, s.nodeId)).find((f) => f !== null)?.node;
-      if (node) markers.push({ nodeId: s.nodeId, label: labelFor(node) });
+      const place = placeOf(s.nodeId);
+      if (place === selectedId || seen.has(place)) continue;
+      seen.add(place);
+      const node = model.artboards.map((a) => findNode(a, place)).find((f) => f !== null)?.node;
+      if (node) markers.push({ nodeId: place, label: labelFor(node) });
     }
-    const mine = selectedId === null ? [] : onPart(here, selectedId);
+    const mine = selectedId === null ? [] : report === null ? onPart(here, selectedId) : here.filter((s) => placeOf(s.nodeId) === selectedId);
     const key = `${model.board.id}\u0000${selectedId ?? ""}`;
     return {
       markers,
@@ -1151,6 +1393,11 @@ export function Workspace({
     };
   };
   // Whether the request would be about a whole cluster: the cluster's artboard itself is what is selected.
+  // On the flow view: the step the request is about (a part inside a step is the step), or an arrow that is selected.
+  const flowStepNow = focusReport !== null && agentBoard !== null && agentBoard.id === focusBoard.id ? stepOf(focusReport, agentLocated) : null;
+  const flowStepName = flowStepNow === null ? null : flowStepNow.step.name;
+  const flowPart: "step" | "arrow" | null =
+    flowStepNow !== null ? "step" : focusReport !== null && arrowSel !== null && arrowSel.boardId === focusBoard.id && findArrow(focusReport, arrowSel.id, arrowSel.index) !== null ? "arrow" : null;
   const clusterSelected = cluster !== null && agentLocated !== null && agentLocated.ancestors.length === 0 && agentLocated.node === cluster.artboard;
   const promptBar = (paneHeight: number) =>
     agentBroken !== null ? (
@@ -1158,7 +1405,9 @@ export function Workspace({
     ) : (
       <PromptBar
         scope={
-          scopeSelected && agentLocated !== null
+          scopeSelected && agentLocated !== null && flowPart === "step" && flowStepName !== null
+            ? { kind: "step", name: flowStepName }
+            : scopeSelected && agentLocated !== null
             ? clusterSelected
               ? { kind: "cluster", name: labelFor(agentLocated.node) }
               : { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) }
@@ -1171,7 +1420,16 @@ export function Workspace({
           scopeSelected && agentLocated !== null ? agentLocated.node : null,
           agentLocated !== null && agentLocated.ancestors.length === 0,
           agentBoard?.kind,
-          scopeSelected && clusterSelected ? "cluster" : scopeSelected && note !== null && agentLocated?.node === note.frame ? "note" : null,
+          scopeSelected && clusterSelected
+            ? "cluster"
+            : scopeSelected && note !== null && agentLocated?.node === note.frame
+              ? "note"
+              : flowPart === "step" && scopeSelected
+                ? "step"
+                : flowPart === "arrow"
+                  ? "arrow"
+                  : null,
+          flowPart === "arrow" && flowArrow !== null ? arrowEnds(flowArrow) : undefined,
         )}
         paneHeight={paneHeight}
         onSend={sendRequest}
@@ -1189,11 +1447,21 @@ export function Workspace({
   const layers = (
     <LayersPanel
       board={focusBoard}
-      artboards={focusedModel?.artboards ?? []}
+      artboards={flowLayerArtboards ?? focusedModel?.artboards ?? []}
       located={located}
+      {...(focusReport !== null ? { flowCounts: flowCountsLine(focusReport) } : {})}
       onSelect={(selection) => select(focusBoard.id, selection)}
       onReveal={(selection) => focused()?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }))}
-      onMove={(nodeId, parentId, index) => onIntent(focusBoard.id, { kind: "move", nodeId, parentId, index })}
+      onMove={(nodeId, parentId, index) => {
+        // A step is one box: nothing goes into it. Steps can be put in another order, or into another flow.
+        // (Flows themselves can still be put in another order: their parent is the board's root.)
+        const isFlow = focusReport !== null && focusReport.flows.some((f) => String(f.artboard.id) === nodeId);
+        if (focusReport !== null && !focusReport.flows.some((f) => String(f.artboard.id) === parentId) && !(isFlow && parentId === focusBoard.root.id)) {
+          onRefuse("A step is one box on the flow view and can't hold other parts. Drop it between steps.");
+          return;
+        }
+        return onIntent(focusBoard.id, { kind: "move", nodeId, parentId, index });
+      }}
       onRename={(nodeId, name) => renameLayer(focusBoard.id, nodeId, name)}
       onRefuse={onRefuse}
       marks={marks}
@@ -1268,7 +1536,7 @@ export function Workspace({
               />
             </TabBar>
             <div className="flex min-h-0 flex-1">
-              <ToolStrip tool={state.tool} onTool={chooseTool} onAsk={askAgent} {...(askReason !== undefined ? { askReason } : {})} />
+              <ToolStrip tool={activeTool} onTool={chooseTool} onAsk={askAgent} {...(flowTools !== undefined ? { disabled: flowTools } : {})} {...(askReason !== undefined ? { askReason } : {})} />
               {state.layersCollapsed ? (
                 <CollapsedStrip
                   side="left"
@@ -1283,6 +1551,7 @@ export function Workspace({
                   onTab={(tab) => dispatch({ type: "set-left-tab", tab })}
                   onCollapse={() => dispatch({ type: "toggle-layers" })}
                   layers={layers}
+                  {...(focusReport !== null ? { layersLabel: "Flows" } : {})}
                   assets={
                     <AssetsPanel
                       project={project}
@@ -1342,7 +1611,7 @@ export function Workspace({
                           }
                           onSwap={swapPanes}
                           onClose={closePane}
-                          tool={state.tool}
+                          tool={activeTool}
                           onIntent={onIntent}
                           onRefuse={onRefuse}
                           onInserted={onInserted}
@@ -1358,6 +1627,8 @@ export function Workspace({
                           quotesOnly={quotesOnly.has(model.board.id)}
                           onShowAll={(id) => setQuotes(id, false)}
                           onAddCluster={addCluster}
+                          flow={flowPanes[index]}
+                          onTurnOnFlow={(id) => setFlowOn((before) => new Set(before).add(id))}
                         />
                       </PaneSlot>
                     );
@@ -1413,8 +1684,39 @@ export function Workspace({
               suggested={suggested}
               {...(usageSlot !== undefined ? { usage: usageSlot } : {})}
               {...(linksSlot !== undefined ? { links: linksSlot } : {})}
+              {...(checksSlot !== undefined ? { checks: checksSlot } : {})}
               {...(designLabel !== undefined ? { designLabel } : {})}
             >
+              {flowInspector && focusReport !== null ? (
+                <FlowInspector
+                  project={project}
+                  board={focusBoard}
+                  report={focusReport}
+                  picked={flowPicked}
+                  selectedFlow={flowSelected}
+                  arrow={flowArrow}
+                  run={flowRun}
+                  onAddArrow={(from, to) => connectSteps(focusBoard.id, from, to, false)}
+                  rename={renameStep}
+                  onSelectStep={flowStepSelection}
+                  onSelectArrow={(a) => selectArrow(focusBoard.id, 0, a)}
+                  onDeleteArrow={() => void deleteArrow()}
+                  onSelectFlow={(artboardIndex) => {
+                    const artboard = focusedModel?.artboards[artboardIndex];
+                    const selection = artboard === undefined ? null : selectionFor(focusedModel?.artboards ?? [], artboardIndex, artboard);
+                    if (selection !== null) select(focusBoard.id, selection, false);
+                  }}
+                  onOpenScreen={goToIn}
+                  focusToken={focusToken}
+                  focusRequest={focusRequest}
+                  onFocusRequestHandled={() => setFocusRequest(null)}
+                  recentEdits={
+                    located === null || recent.length === 0 ? null : (
+                      <RecentEdits key={`${focusBoard.id}\u0000${located.node.id}`} items={recent} now={now} reverting={reverting} onRevert={(id) => void revertEdit(id)} />
+                    )
+                  }
+                />
+              ) : (
               <InspectorPanel
                 board={focusBoard}
                 artboards={focusedModel?.artboards ?? []}
@@ -1439,6 +1741,7 @@ export function Workspace({
                   )
                 }
               />
+              )}
             </InspectorFrame>
           )}
         </div>
