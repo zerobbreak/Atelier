@@ -125,7 +125,7 @@ This is the main way to work. You stay in Atelier; Claude Code does the thinking
 1. In Atelier, open a board and select a part, or leave nothing selected for a request about the whole board.
 2. Type what you want in the prompt bar and send it. It joins the queue as a request. You can cancel it while it waits.
 3. In Claude Code, in the folder where you added the connection, run the command `handle_requests` (see below). Claude Code reads the project's brain and your queued requests, then for each one marks it working, reads the part, posts one or more suggestions, and marks it done with a short note. It tells you in chat what it suggested, and stops when no queued request is left.
-4. Back in Atelier, each suggestion shows up as a card. Look at it, then **Accept** to apply it or **Dismiss** to drop it. An accepted suggestion can be undone with `Ctrl`+`Z`. If the part changed since the suggestion was made, Atelier tells you and the suggestion stays waiting.
+4. Back in Atelier, a suggestion for the part you have selected shows up as a card next to it. Suggestions for other parts show as a small marker on the canvas and as a row in the **Suggested** tab on the right; one about the whole board is only in that tab. Look at it (**Compare** shows the result without saving), then **Accept** to apply it or **Dismiss** to drop it. An accepted suggestion can be undone with `Ctrl`+`Z`. If the part changed since the suggestion was made, Atelier tells you and the suggestion stays waiting.
 
 Atelier can't start the command for you. A helper program can't start a turn in Claude Code, so you run it yourself, whenever you have requests waiting.
 

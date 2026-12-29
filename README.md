@@ -11,7 +11,7 @@
 
 Atelier is a desktop design app for people who design and build with AI. Your brand, rules, screens and components live in one project, and your own Claude Code reads them and works on the same boards you are looking at.
 
-It is early. You can view and inspect boards, and have Claude Code create and change them. [See what works](#where-it-stands).
+It is early. You can edit boards yourself, and have Claude Code suggest changes or make them. [See what works](#where-it-stands).
 
 ## The problem
 
@@ -27,6 +27,7 @@ In Atelier each project has one **project brain** (brand, audience, rules, token
 
 - **One context for everything.** Set the brand and rules once. Claude Code reads them before it changes a board.
 - **Your Claude, your subscription.** Atelier has no API keys and calls no model itself. It works with the Claude Code you are already signed in to.
+- **You decide.** Type a request in Atelier and run one command in Claude Code. Its suggestions wait on the canvas until you accept or dismiss them.
 - **Watch it happen.** The open canvas follows the project file, so changes appear as Claude Code makes them.
 - **Tokens, not guesses.** Colours, spacing, radius and type come from named tokens, in light and dark.
 - **Files you own.** A project is a folder on your computer, and the design lives in `atelier.json`. Read it, diff it, commit it.
@@ -73,7 +74,9 @@ claude mcp add --transport stdio --scope local atelier -- node "<Atelier folder>
 
 Then ask it something like *"Read the project brain, then create a Help board with two phone screens that use our colours and type."*
 
-Changes made this way are saved straight away and can't be undone from Atelier, so commit or copy `atelier.json` first. The [connection guide](docs/connect-claude-code.md) explains each step and what to do when it fails.
+Changes made this way are saved straight away. Atelier lists them under Recent edits, where you can revert most of them; a new board or a very large change can't be reverted there, so commit or copy `atelier.json` before a big job.
+
+To ask from inside Atelier instead, type a request in the prompt bar under the canvas, then run the `handle_requests` command in Claude Code. Its answers come back as suggestions to accept or dismiss. The [connection guide](docs/connect-claude-code.md) explains each step and what to do when it fails.
 
 ## Where it stands
 
@@ -81,10 +84,12 @@ Changes made this way are saved straight away and can't be undone from Atelier, 
 | --- | --- |
 | Projects: create, open and edit the brain | Works |
 | Link Claude artifacts to a project (needs a separate Atelier account) | Works |
-| Workspace: board tabs, split view, layers, pan, zoom, inspect, light and dark | Works, view only |
+| Workspace: board tabs, split view, layers, assets, pan, zoom, light and dark | Works |
+| Editing on the canvas, with undo and redo | Works |
 | Claude Code: list, read, create and change boards | Works |
-| Editing on the canvas, with undo and redo | In progress |
-| Asking Claude from inside the app, and accepting or reverting its suggestions | In progress |
+| Asking Claude from inside the app, then accepting, dismissing or reverting | Works |
+| Components, research and flow boards with their own views | Works |
+| Handoff view, board graph and requests panel | In progress |
 | Code export, checked against the design | Planned |
 | Skills and a team of agents (UX, copy, accessibility, QA) | Planned |
 | Installers | Planned |

@@ -148,3 +148,9 @@ After each task the organiser reads the diff, re-runs typecheck and tests, and c
 | D17 | X and Y in the inspector are measured and read-only; an artboard's X and Y are its canvas position and can be edited | Nodes have no coordinates: layout places them |
 | D18 | Pen, image, hide and lock are disabled | No such node types or fields exist, and adding them would need a schema change nobody asked for |
 | D19 | Workspace layout (tabs, split, panels, zoom) is remembered per project in the app, not in `atelier.json` | It is personal and not design |
+| D20 | Only changes to a board's content can be reverted from Recent edits. A new board, a very large change and project-level edits are listed without Revert | Reverting needs the before values of every part, and those are kept small |
+| D21 | Several direct edits that arrive together make one notice that opens History; there is no "Revert all" | Each edit is checked and reverted on its own, so a single button could half succeed |
+| D22 | The variant sheet on a Components board is a view. State cells edit only style, size and layout, and can't be deleted or duplicated | A state is a set of overrides on a variant, not a node of its own |
+| D23 | On the Research board a note is a frame of two or more texts whose last is one short line (the source), and a cluster is an artboard with notes | The file has no note type, and adding one would change the schema |
+| D24 | Flow steps are placed automatically and their places aren't saved; the main path follows the first arrow that isn't a return | Stable without new fields. The longest path would move steps when any branch grows |
+| D25 | A flow board without arrows keeps the normal canvas until the person turns the flow view on; it then stays for the session | Deleting the last arrow removes `flow` from the file, and the view shouldn't flip because of that |
