@@ -1,7 +1,7 @@
 import { UserFacingError, readProjectSnapshot, updateProjectFile } from "@atelier/project-store";
 import {
   ancestorsOf,
-  applyBoardOperations,
+  applyBoardEdit,
   artboardsOf,
   createBoard,
   duplicateNodeIds,
@@ -9,20 +9,22 @@ import {
   type Board,
   type BoardKind,
   type BoardOperation,
+  type EditStep,
   type Node,
   type OpWarning,
   type Project,
 } from "@atelier/schema";
+import { LOG_FAILED_LINE, logAgentEdit } from "./activity.ts";
 import { artboardPositions, countNodes, fitOutline } from "./board-view.ts";
 import { BRAIN_GUIDE } from "./guide.ts";
 import { MAX_RESULT_CHARS, MAX_WARNINGS, TOO_BIG_MESSAGE, clip, compact, ok, type ToolResult } from "./results.ts";
 
-// The five tools, as plain functions of (project folder, arguments). `server.ts` wires them to MCP and
+// The board tools, as plain functions of (project folder, arguments). `server.ts` wires them to MCP and
 // adds the error handling. None of them takes a path from the agent: the folder is fixed at start.
 
 const NAME_CHARS = 80;
 const MAX_LISTED_IDS = 20;
-const q = (text: string) => JSON.stringify(clip(text, 80));
+export const q = (text: string) => JSON.stringify(clip(text, 80));
 
 /**
  * The first text that fits the limit. Only for reads: if even the smallest is over, say so plainly
@@ -37,7 +39,7 @@ function firstFitting(attempts: Array<() => string>, limit = MAX_RESULT_CHARS): 
   throw new UserFacingError(TOO_BIG_MESSAGE);
 }
 
-function boardOf(project: Project, boardId: string): Board {
+export function boardOf(project: Project, boardId: string): Board {
   const matches = project.boards.filter((b) => b.id === boardId);
   if (matches.length === 0) throw new UserFacingError(`Board ${q(boardId)} doesn't exist in this project. Call list_boards to see the board ids.`);
   if (matches.length > 1) {
@@ -46,7 +48,7 @@ function boardOf(project: Project, boardId: string): Board {
   return matches[0]!;
 }
 
-function warningsView(warnings: OpWarning[]): { warnings: OpWarning[]; moreWarnings?: number } {
+export function warningsView(warnings: OpWarning[]): { warnings: OpWarning[]; moreWarnings?: number } {
   const shown = warnings.slice(0, MAX_WARNINGS).map((w) => ({ nodeId: w.nodeId, message: clip(w.message, 400) }));
   return warnings.length > MAX_WARNINGS ? { warnings: shown, moreWarnings: warnings.length - MAX_WARNINGS } : { warnings: shown };
 }
@@ -134,40 +136,52 @@ export async function getBrain(folder: string): Promise<ToolResult> {
 
 export type GetBoardArgs = { boardId: string; nodeId?: string | undefined; detail?: "outline" | "full" | undefined };
 
-export async function getBoard(folder: string, args: GetBoardArgs): Promise<ToolResult> {
-  const { project, revision } = await readProjectSnapshot(folder);
-  const board = boardOf(project, args.boardId);
+/** The one node with this id in the board. Says plainly when there is none, or when more than one has it. */
+export function findNode(board: Board, nodeId: string): Node {
+  const found = [...walkNodes(board.root)].filter((loc) => loc.node.id === nodeId);
+  if (found.length === 0) {
+    throw new UserFacingError(`Node ${q(nodeId)} isn't in board ${q(board.id)}. Call get_board without nodeId to see the node ids.`);
+  }
+  if (found.length > 1) {
+    throw new UserFacingError(`${found.length} nodes in this board share the id ${q(nodeId)}, so it isn't clear which one is meant. Ask the person to give them different ids in atelier.json.`);
+  }
+  return found[0]!.node;
+}
 
+/**
+ * The text of a get_board answer: the board, or one node of it, in full or as an outline that fits the limit.
+ * `extra` adds fields to the head (get_selection uses it).
+ */
+export function viewBoard(
+  revision: string,
+  board: Board,
+  nodeId: string | undefined,
+  detail: "outline" | "full" | undefined,
+  extra: Record<string, unknown> = {},
+): string {
   let start: Node = board.root;
   let path: string[] | undefined;
-  if (args.nodeId !== undefined) {
-    const found = [...walkNodes(board.root)].filter((loc) => loc.node.id === args.nodeId);
-    if (found.length === 0) {
-      throw new UserFacingError(`Node ${q(args.nodeId)} isn't in board ${q(board.id)}. Call get_board without nodeId to see the node ids.`);
-    }
-    if (found.length > 1) {
-      throw new UserFacingError(`${found.length} nodes in this board share the id ${q(args.nodeId)}, so it isn't clear which one is meant. Ask the person to give them different ids in atelier.json.`);
-    }
-    start = found[0]!.node;
-    path = ancestorsOf(board.root, args.nodeId).map((n) => n.id);
+  if (nodeId !== undefined) {
+    start = findNode(board, nodeId);
+    path = ancestorsOf(board.root, nodeId).map((n) => n.id);
   }
 
-  const head: Record<string, unknown> = { revision, board: { id: board.id, kind: board.kind, name: clip(board.name, NAME_CHARS) } };
-  if (args.nodeId !== undefined) Object.assign(head, { nodeId: args.nodeId, path });
+  const head: Record<string, unknown> = { revision, board: { id: board.id, kind: board.kind, name: clip(board.name, NAME_CHARS) }, ...extra };
+  if (nodeId !== undefined) Object.assign(head, { nodeId, path });
   const dupes = duplicateNodeIds(board.root);
   if (dupes.length > 0) {
     head["duplicateIds"] = dupes.slice(0, MAX_LISTED_IDS);
     head["note"] = "Some nodes share an id. They can't be changed until the person gives them different ids in atelier.json.";
   }
   const positions = artboardPositions(board);
-  const payload = (detail: "full" | "outline", tree: unknown, extra: Record<string, unknown> = {}) =>
-    compact({ ...head, detail, ...extra, tree, ...positions });
+  const payload = (level: "full" | "outline", tree: unknown, more: Record<string, unknown> = {}) =>
+    compact({ ...head, detail: level, ...more, tree, ...positions });
 
   const fullText = payload("full", start);
-  const wantsOutline = args.detail === "outline";
-  if (!wantsOutline && fullText.length <= MAX_RESULT_CHARS) return ok(fullText);
+  const wantsOutline = detail === "outline";
+  if (!wantsOutline && fullText.length <= MAX_RESULT_CHARS) return fullText;
 
-  if (args.detail === "full") {
+  if (detail === "full") {
     const kids = start.children.map((kid) => ({ id: kid.id, chars: compact(kid).length }));
     const listed = kids.slice(0, MAX_LISTED_IDS).map((k) => `${q(k.id)} (${k.chars} characters)`).join(", ");
     const more = kids.length > MAX_LISTED_IDS ? `, and ${kids.length - MAX_LISTED_IDS} more` : "";
@@ -185,14 +199,19 @@ export async function getBoard(folder: string, args: GetBoardArgs): Promise<Tool
   const tree = fitOutline(start, (t) => payload("outline", t, { note }).length <= MAX_RESULT_CHARS);
   const outline = payload("outline", tree, { note });
   if (outline.length > MAX_RESULT_CHARS) throw new UserFacingError(TOO_BIG_MESSAGE);
-  return ok(outline);
+  return outline;
+}
+
+export async function getBoard(folder: string, args: GetBoardArgs): Promise<ToolResult> {
+  const { project, revision } = await readProjectSnapshot(folder);
+  return ok(viewBoard(revision, boardOf(project, args.boardId), args.nodeId, args.detail));
 }
 
 // --- create_board ------------------------------------------------------------------------------
 
-export type CreateBoardArgs = { kind: BoardKind; name: string; id?: string | undefined; root?: unknown; layout?: unknown };
+export type CreateBoardArgs = { kind: BoardKind; name: string; id?: string | undefined; root?: unknown; layout?: unknown; flow?: unknown };
 
-export async function createBoardTool(folder: string, args: CreateBoardArgs): Promise<ToolResult> {
+export async function createBoardTool(folder: string, args: CreateBoardArgs, by = "Agent"): Promise<ToolResult> {
   let created: { board: Board; warnings: OpWarning[] } | undefined;
   const saved = await updateProjectFile(folder, (project) => {
     // This may run more than once; only the last run's result is kept, and it is the one that gets written.
@@ -202,38 +221,57 @@ export async function createBoardTool(folder: string, args: CreateBoardArgs): Pr
       ...(args.id !== undefined ? { id: args.id } : {}),
       ...(args.root !== undefined ? { root: args.root as Node } : {}),
       ...(args.layout !== undefined ? { layout: args.layout as Board["layout"] } : {}),
+      ...(args.flow !== undefined ? { flow: args.flow as Board["flow"] } : {}),
     });
     created = { board: result.board, warnings: result.warnings };
     return result.project;
   });
   if (!created) throw new Error("create_board saved without creating a board");
-  return ok(compact({ revision: saved.revision, boardId: created.board.id, ...warningsView(created.warnings) }));
+  // A new board has no steps, so its line in Recent edits can't be reverted.
+  const logged = await logAgentEdit(folder, by, {
+    boardId: created.board.id,
+    steps: null,
+    board: null,
+    summary: `Added board "${clip(created.board.name, 80)}"`,
+  });
+  const json = compact({ revision: saved.revision, boardId: created.board.id, ...warningsView(created.warnings) });
+  return logged ? ok(json) : ok(json, LOG_FAILED_LINE);
 }
 
 // --- patch_board -------------------------------------------------------------------------------
 
 export type PatchBoardArgs = { boardId: string; revision: string; operations: unknown[] };
 
-export async function patchBoard(folder: string, args: PatchBoardArgs): Promise<ToolResult> {
-  let warnings: OpWarning[] = [];
+/**
+ * The checks and the edit that patch_board and suggest_change share: the board must exist and its ids must be
+ * unique, then the operations are validated and applied in full. Nothing is saved here.
+ */
+export function editBoard(project: Project, boardId: string, operations: unknown[]): { project: Project; steps: EditStep[]; warnings: OpWarning[] } {
+  const board = boardOf(project, boardId);
+  // Ids are how an operation says which node it means; with a repeated id it can't be sure.
+  const dupes = duplicateNodeIds(board.root);
+  if (dupes.length > 0) {
+    throw new UserFacingError(
+      `Board ${q(board.id)} has nodes that share an id (${dupes.slice(0, 5).map(q).join(", ")}), so it can't be changed safely. Ask the person to give them different ids in atelier.json.`,
+    );
+  }
+  // The operations are validated in full inside; the cast only passes them through.
+  return applyBoardEdit(project, boardId, operations as BoardOperation[]);
+}
+
+export async function patchBoard(folder: string, args: PatchBoardArgs, by = "Agent"): Promise<ToolResult> {
+  let edit: { project: Project; steps: EditStep[]; warnings: OpWarning[] } | undefined;
   const saved = await updateProjectFile(
     folder,
     (project) => {
-      const board = boardOf(project, args.boardId);
-      // Ids are how an operation says which node it means; with a repeated id it can't be sure.
-      const dupes = duplicateNodeIds(board.root);
-      if (dupes.length > 0) {
-        throw new UserFacingError(
-          `Board ${q(board.id)} has nodes that share an id (${dupes.slice(0, 5).map(q).join(", ")}), so it can't be changed safely. Ask the person to give them different ids in atelier.json.`,
-        );
-      }
-      // The operations are validated in full inside; the cast only passes them through.
-      const result = applyBoardOperations(project, args.boardId, args.operations as BoardOperation[]);
-      warnings = result.warnings; // only the last run's warnings are kept, and that run is the one that is written
-      return result.project;
+      edit = editBoard(project, args.boardId, args.operations); // only the last run is kept, and it is the one that is written
+      return edit.project;
     },
     { expectedRevision: args.revision },
   );
-  return ok(compact({ revision: saved.revision, applied: args.operations.length, ...warningsView(warnings) }));
+  // The save worked: nothing below may fail the call.
+  const done = edit!;
+  const logged = await logAgentEdit(folder, by, { boardId: args.boardId, steps: done.steps, board: done.project.boards.find((b) => b.id === args.boardId) ?? null });
+  const json = compact({ revision: saved.revision, applied: args.operations.length, ...warningsView(done.warnings) });
+  return logged ? ok(json) : ok(json, LOG_FAILED_LINE);
 }
-

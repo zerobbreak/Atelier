@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProjectSnapshot } from "@atelier/project-store";
-import { artboardsOf, type Node } from "@atelier/schema";
+import { applySteps, artboardsOf, invertSteps, type Node } from "@atelier/schema";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { agentData, breakAgentFile } from "./agent-test-helpers.ts";
+import { LOG_FAILED_LINE } from "./activity.ts";
 import { EXAMPLE_NODE } from "./guide.ts";
 import { MAX_RESULT_CHARS, STALE_MESSAGE, UNEXPECTED_MESSAGE, guarded, type ToolResult } from "./results.ts";
 import { copySampleProject, listFolder, makeTempDir, readProjectFile, readProjectJson, removeTempDirs, writeSmallProject } from "./test-helpers.ts";
@@ -441,7 +443,8 @@ describe("patch_board", () => {
   it("leaves no lock or temp file behind", async () => {
     const { folder, revision } = await setup();
     await patchBoard(folder, { boardId: "main", revision, operations: [{ op: "rename_board", name: "Done" }] });
-    expect(listFolder(folder)).toEqual(["atelier.json"]);
+    // The only new file is the agent notes (Recent edits): no lock and no temp file.
+    expect(listFolder(folder)).toEqual(["atelier.agent.json", "atelier.json"]);
     expect(readFileSync(join(folder, "atelier.json"), "utf8").endsWith("\n")).toBe(true);
   });
 });
@@ -464,3 +467,95 @@ describe("a project that is invalid right now", () => {
   });
 });
 
+
+describe("Recent edits", () => {
+  async function setup() {
+    const folder = projectWith([{ id: "main", root: twoScreens() }]);
+    return { folder, revision: (await readProjectSnapshot(folder)).revision };
+  }
+
+  it("logs a patch with the client's name, the steps and a plain summary, and the steps revert it", async () => {
+    const { folder, revision } = await setup();
+    const original = readProjectJson(folder).boards[0]!;
+    const out = await patchBoard(
+      folder,
+      { boardId: "main", revision, operations: [{ op: "update", nodeId: "a-title", set: { text: "Changed" } }, { op: "rename_board", name: "Renamed" }] },
+      "Claude Code",
+    );
+    expect(out.content).toHaveLength(1);
+
+    const entries = (await agentData(folder)).activity;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ by: { kind: "agent", name: "Claude Code" }, boardId: "main", via: "patch" });
+    expect(entries[0]!.summary.length).toBeLessThanOrEqual(120);
+    expect(entries[0]!.summary).toContain("a-title");
+    expect(entries[0]!.nodeIds).toContain("a-title");
+    expect(entries[0]!.revertedAt).toBeUndefined();
+
+    // Revert is the inverse of the logged steps, and it brings back the board exactly.
+    const { project } = await readProjectSnapshot(folder);
+    expect(readProjectJson(folder).boards[0]).not.toEqual(original);
+    const back = applySteps(project, "main", invertSteps(entries[0]!.steps!));
+    expect(back.project.boards[0]).toEqual(original);
+  });
+
+  it("logs each patch as its own line, and no line for a patch that changed nothing", async () => {
+    const { folder, revision } = await setup();
+    const first = body(await patchBoard(folder, { boardId: "main", revision, operations: [{ op: "update", nodeId: "a", set: { name: "A2" } }] }, "One"));
+    await patchBoard(folder, { boardId: "main", revision: first["revision"], operations: [{ op: "remove", nodeId: "b-title" }] }, "Two");
+    await patchBoard(folder, { boardId: "main", revision: (await readProjectSnapshot(folder)).revision, operations: [{ op: "update", nodeId: "a", set: { name: "A2" } }] }, "Three");
+    expect((await agentData(folder)).activity.map((a) => a.by)).toEqual([
+      { kind: "agent", name: "One" },
+      { kind: "agent", name: "Two" },
+    ]);
+  });
+
+  it("logs a new board without steps, so it can't be reverted", async () => {
+    const folder = writeSmallProject(join(makeTempDir(), "p"));
+    const out = await createBoardTool(folder, { kind: "flow", name: "Checkout flow" }, "Claude Code");
+    expect(out.content).toHaveLength(1);
+    const [entry] = (await agentData(folder)).activity;
+    expect(entry).toMatchObject({ by: { kind: "agent", name: "Claude Code" }, boardId: "checkout-flow", via: "patch", steps: null, summary: 'Added board "Checkout flow"', nodeIds: [] });
+  });
+
+  it("cleans a name that came from the client", async () => {
+    const { folder, revision } = await setup();
+    await patchBoard(folder, { boardId: "main", revision, operations: [{ op: "rename_board", name: "New" }] }, "Evil\u202e name\u0007");
+    expect((await agentData(folder)).activity[0]!.by).toEqual({ kind: "agent", name: "Evil name" });
+  });
+
+  it("still succeeds when the note can't be written, says so in one extra line, and leaves the broken file alone", async () => {
+    const { folder, revision } = await setup();
+    breakAgentFile(folder);
+    const brokenBefore = readFileSync(join(folder, "atelier.agent.json"));
+    const out = await patchBoard(folder, { boardId: "main", revision, operations: [{ op: "rename_board", name: "Saved anyway" }] }, "Claude Code");
+    expect(out.isError).toBeUndefined();
+    expect(out.content).toHaveLength(2);
+    expect(out.content[1]!.text).toBe(LOG_FAILED_LINE);
+    expect(body(out)).toMatchObject({ applied: 1 });
+    expect(readProjectJson(folder).boards[0]!.name).toBe("Saved anyway");
+    expect(readFileSync(join(folder, "atelier.agent.json")).equals(brokenBefore)).toBe(true);
+
+    const created = await createBoardTool(folder, { kind: "flow", name: "Also saved" }, "Claude Code");
+    expect(created.content[1]!.text).toBe(LOG_FAILED_LINE);
+    expect(readProjectJson(folder).boards.map((b) => b.id)).toContain("also-saved");
+  });
+
+  it("does not log a patch that failed", async () => {
+    const { folder, revision } = await setup();
+    await expect(patchBoard(folder, { boardId: "main", revision, operations: [{ op: "remove", nodeId: "nope" }] }, "A")).rejects.toThrow();
+    expect(listFolder(folder)).toEqual(["atelier.json"]);
+  });
+});
+
+describe("create_board with a flow", () => {
+  it("takes arrows and screens for a flow board, and refuses them on other kinds", async () => {
+    const folder = projectWith([{ id: "main", root: twoScreens() }]);
+    const flowRoot = frame("root", [frame("flow-1", [leaf("s1"), leaf("s2")], 600)], "hug");
+    const flow = { edges: [{ id: "e1", from: "s1", to: "s2", label: "Next" }], screens: { s1: { boardId: "main", nodeId: "a" } } };
+    const out = body(await createBoardTool(folder, { kind: "flow", name: "Journey", root: flowRoot, flow }));
+    expect(out).toMatchObject({ boardId: "journey", warnings: [] });
+    expect(readProjectJson(folder).boards.find((b) => b.id === "journey")!.flow).toEqual(flow);
+    await expect(createBoardTool(folder, { kind: "screens", name: "Wrong", flow })).rejects.toThrow(/only boards of kind "flow"/);
+  });
+});

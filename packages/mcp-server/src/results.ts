@@ -1,7 +1,7 @@
 import { StaleRevisionError, UserFacingError } from "@atelier/project-store";
 import { BoardOpError } from "@atelier/schema";
 
-/** Claude Code moves a tool result over 50,000 characters into a file, so stay well under it. */
+/** Claude Code cuts a tool result over 25,000 tokens by default (and moves a very long one into a file), so stay well under it. */
 export const MAX_RESULT_CHARS = 40_000;
 export const MAX_ERROR_CHARS = 10_000;
 export const MAX_WARNINGS = 50;
