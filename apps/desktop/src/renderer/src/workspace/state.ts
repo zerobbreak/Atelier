@@ -23,6 +23,8 @@ export type WorkspaceState = {
   focus: PaneIndex;
   layersCollapsed: boolean;
   inspectorCollapsed: boolean;
+  /** The Requests panel is open: it takes the inspector's place, whatever the board. */
+  requestsOpen: boolean;
   hintDismissed: boolean;
   tool: ToolId;
   leftTab: LeftTab;
@@ -33,7 +35,7 @@ export type WorkspaceState = {
 /** The parts that are remembered between visits (together with each board's viewport). */
 export type RememberedState = Pick<
   WorkspaceState,
-  "tabs" | "layout" | "panes" | "ratio" | "layersCollapsed" | "inspectorCollapsed" | "hintDismissed"
+  "tabs" | "layout" | "panes" | "ratio" | "layersCollapsed" | "inspectorCollapsed" | "requestsOpen" | "hintDismissed"
 >;
 
 export type BoardRef = Pick<Board, "id" | "kind">;
@@ -48,6 +50,7 @@ export type WorkspaceAction =
   | { type: "set-ratio"; ratio: number }
   | { type: "toggle-layers" }
   | { type: "toggle-inspector" }
+  | { type: "set-requests"; open: boolean }
   | { type: "show-panels" }
   | { type: "dismiss-hint" }
   | { type: "set-tool"; tool: ToolId }
@@ -130,6 +133,7 @@ export function initWorkspace(
     focus: 0,
     layersCollapsed: remembered?.layersCollapsed ?? false,
     inspectorCollapsed: remembered?.inspectorCollapsed ?? false,
+    requestsOpen: remembered?.requestsOpen ?? false,
     hintDismissed: remembered?.hintDismissed ?? false,
     tool: "move",
     leftTab: "layers",
@@ -147,6 +151,7 @@ export function rememberedOf(state: WorkspaceState): RememberedState {
     ratio: state.ratio,
     layersCollapsed: state.layersCollapsed,
     inspectorCollapsed: state.inspectorCollapsed,
+    requestsOpen: state.requestsOpen,
     hintDismissed: state.hintDismissed,
   };
 }
@@ -246,6 +251,8 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return { ...state, layersCollapsed: !state.layersCollapsed };
     case "toggle-inspector":
       return { ...state, inspectorCollapsed: !state.inspectorCollapsed };
+    case "set-requests":
+      return state.requestsOpen === action.open ? state : { ...state, requestsOpen: action.open };
     case "show-panels":
       return state.layersCollapsed || state.inspectorCollapsed ? { ...state, layersCollapsed: false, inspectorCollapsed: false } : state;
     case "dismiss-hint":

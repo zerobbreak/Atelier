@@ -49,6 +49,12 @@ body {
   outline-offset: 2px;
 }
 
+/* Browsers paint these blue by default. */
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--color-accent);
+}
+
 /* A search field inside a bordered label: the label shows one focus ring and the input none of its own.
    Unlayered, like the rule above, so Tailwind's `outline-none` could not do this. */
 .atelier-bare-input:focus-visible {

@@ -92,7 +92,7 @@ describe("the header counts", () => {
     expect(screen.queryByRole("button", { name: /suggestion/ })).not.toBeInTheDocument();
   });
 
-  it("counts open requests and pending suggestions, and the pills open the list and the Suggested tab", async () => {
+  it("counts open requests and pending suggestions, and the pills open the Requests panel and the Suggested tab", async () => {
     const project = projectWith(sampleBoard());
     const now = new Date().toISOString();
     mount(project, {
@@ -105,7 +105,10 @@ describe("the header counts", () => {
     await u.click(suggestions);
     expect(within(inspector()).getByRole("tab", { name: /Suggested/ })).toHaveAttribute("aria-selected", "true");
     await u.click(requests);
-    expect(await screen.findByRole("region", { name: "Requests" })).toBeInTheDocument();
+    // The agents pill opens the Requests panel (it takes the inspector's place) and the bar gives way to it.
+    expect(await screen.findByRole("complementary", { name: "Requests" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Ask an agent to edit" })).not.toBeInTheDocument();
   });
 });
 

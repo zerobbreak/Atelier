@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { AgentRequestInfo } from "../../../shared/ipc.ts";
-import { MODELS, modelInfo, type ModelId } from "../../../shared/models.ts";
+import type { ModelId } from "../../../shared/models.ts";
 import { CloseIcon, SendIcon, SparkleIcon, WarnIcon } from "../components/icons.tsx";
 import { REQUEST_TEXT_MAX } from "./agentView.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { useModelChoice } from "./modelPref.ts";
+import { useNarrow } from "./useNarrow.ts";
+import { focusAtEnd, useSendDraft } from "./useSendDraft.ts";
 import type { RunInfo } from "./useFollowRun.ts";
 import { RequestList } from "./RequestList.tsx";
 
@@ -13,12 +16,21 @@ export const CHIPS_MIN_PANE_HEIGHT = 520;
 
 export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string } | { kind: "step"; name: string } | { kind: "row"; name: string };
 
-const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : scope.kind === "step" ? "Step" : scope.kind === "row" ? "Row" : "Board");
+export const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : scope.kind === "step" ? "Step" : scope.kind === "row" ? "Row" : "Board");
+
+/** What the button that takes the selection out of a request's scope says. The bar and the Requests panel use the same words. */
+export const removeScopeWords = (scope: PromptScope): { label: string; title: string } => ({
+  label: scope.kind === "row" ? "Remove the row from this request" : "Remove the selection from this request",
+  title: "Ask about the whole board instead",
+});
 
 const NOTE = "Agents suggest. You decide what is applied.";
-const modelGroup = "flex h-8 shrink-0 items-center rounded-control border border-line bg-surface p-0.5";
-const modelOption =
-  "h-6 cursor-pointer rounded-[6px] px-2 text-[12px] font-medium text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent aria-checked:bg-ground aria-checked:text-ink";
+const openPanelIcon = (
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="14" height="12" rx="2" />
+    <path d="M12 4 V16" />
+  </svg>
+);
 const chip =
   "h-8 max-w-[200px] shrink-0 cursor-pointer truncate rounded-full border border-line bg-surface px-3 text-[12px] font-medium shadow-[0_1px_3px_rgb(29_28_25/0.08)] hover:bg-ground";
 
@@ -47,6 +59,8 @@ export function PromptBar({
   onClear,
   listToken,
   runInfo,
+  onOpenPanel,
+  focusOnMount = false,
 }: {
   scope: PromptScope;
   /** Takes the selection out of the request's scope (the request is then about the whole board). Null when there is none to remove. */
@@ -72,42 +86,27 @@ export function PromptBar({
   listToken: number;
   /** What Claude is doing for a request Atelier is running, and where to see it. Null for any other request. */
   runInfo?: (r: AgentRequestInfo) => RunInfo | null;
+  /** Moves the requests into the panel beside the board (the bar then gives way to it). */
+  onOpenPanel?: () => void;
+  /** The bar has just come back (the Requests panel closed) and the keyboard should be in its field. */
+  focusOnMount?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // In a narrow pane (split view) the bar has two lines and a small model menu, so the text field keeps its room.
+  const narrow = useNarrow(bar);
   const [model, chooseModel] = useModelChoice();
-  const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sent, setSent] = useState("");
+  const { text, canSend, sending, send, problem, sent, typed } = useSendDraft({ draft, onDraft, onSend, model });
   const seen = useRef(focusToken);
+  useEffect(() => {
+    if (focusOnMount) focusAtEnd(input.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (seen.current === focusToken) return;
     seen.current = focusToken;
-    input.current?.focus();
+    focusAtEnd(input.current);
   }, [focusToken]);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  const text = draft.trim();
-  const canSend = text !== "" && !sending;
-  const send = async () => {
-    if (!canSend) return;
-    setSending(true);
-    setProblem(null);
-    const why = await onSend(text, model);
-    if (!alive.current) return;
-    setSending(false);
-    if (why === null) {
-      onDraft("");
-      setSent(`Request sent. Claude is starting on it with ${modelInfo(model).label}.`);
-    } else {
-      setProblem(why);
-    }
-  };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -126,10 +125,13 @@ export function PromptBar({
       onWheel={(event) => event.stopPropagation()}
       className="pointer-events-none absolute inset-x-0 bottom-[18px] z-30 flex flex-col items-center gap-2 px-4"
     >
-      <div className="pointer-events-auto flex w-[min(680px,100%)] flex-col gap-2">
+      <div ref={bar} className="pointer-events-auto flex w-[min(680px,100%)] flex-col gap-2">
         <RequestList requests={requests} now={now} showHint={showHint} onCancel={onCancel} onClear={onClear} focusToken={listToken} paneHeight={paneHeight} runModel={model} onRun={(id) => onRun(id, model)} {...(runInfo !== undefined ? { runInfo } : {})} />
         {showChips ? (
-          <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+          <div
+            data-testid="prompt-chips"
+            className={`flex min-w-0 items-center gap-2 ${narrow ? "overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]" : "overflow-hidden"}`}
+          >
             {chips.map((c) => (
               <button
                 key={c}
@@ -144,9 +146,11 @@ export function PromptBar({
                 {c}
               </button>
             ))}
-            <span className="ml-1 min-w-0 truncate text-[12px] text-ink-muted" title={NOTE}>
-              {NOTE}
-            </span>
+            {narrow ? null : (
+              <span className="ml-1 min-w-0 truncate text-[12px] text-ink-muted" title={NOTE}>
+                {NOTE}
+              </span>
+            )}
           </div>
         ) : null}
         {problem !== null ? (
@@ -157,18 +161,19 @@ export function PromptBar({
         <div
           role="group"
           aria-label="Ask an agent to edit"
-          className="box-border flex h-16 items-center gap-2 rounded-card border border-line-strong bg-surface px-3 shadow-float"
+          data-narrow={narrow ? "true" : undefined}
+          className={`box-border flex rounded-card border border-line-strong bg-surface shadow-float ${narrow ? "min-h-16 flex-wrap items-center gap-x-1.5 gap-y-1 px-2 py-2" : "h-16 items-center gap-2 px-3"}`}
         >
-          <SparkleIcon size={18} className="shrink-0 text-accent" />
-          <span className="flex h-8 max-w-[220px] shrink-0 items-center gap-0.5 rounded-full border border-line bg-ground pl-2.5 text-[12px] font-medium whitespace-nowrap" title={`${scopeWord(scope)}: ${scope.name}`}>
+          {narrow ? null : <SparkleIcon size={18} className="shrink-0 text-accent" />}
+          <span className={`flex h-8 items-center gap-0.5 rounded-full border border-line bg-ground pl-2.5 text-[12px] font-medium whitespace-nowrap ${narrow ? "max-w-full min-w-0 basis-full" : "max-w-[220px] min-w-[72px] shrink"}`} title={`${scopeWord(scope)}: ${scope.name}`}>
             <span className="truncate">
               {scopeWord(scope)}: {scope.name}
             </span>
             {onRemoveScope ? (
               <button
                 type="button"
-                aria-label={scope.kind === "row" ? "Remove the row from this request" : "Remove the selection from this request"}
-                title="Ask about the whole board instead"
+                aria-label={removeScopeWords(scope).label}
+                title={removeScopeWords(scope).title}
                 onClick={onRemoveScope}
                 className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted hover:text-ink"
               >
@@ -189,43 +194,12 @@ export function PromptBar({
             value={draft}
             onChange={(event) => {
               onDraft(event.target.value);
-              if (problem !== null) setProblem(null);
-              if (sent !== "") setSent("");
+              typed();
             }}
             onKeyDown={onKeyDown}
-            className="atelier-bare-input h-8 min-w-0 flex-1 rounded-control bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="atelier-bare-input h-8 min-w-[140px] flex-1 rounded-control bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           />
-          <div
-            role="radiogroup"
-            aria-label="Model for this request"
-            title={modelInfo(model).hint}
-            className={modelGroup}
-            onKeyDown={(event) => {
-              const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-              if (step === 0) return;
-              event.preventDefault();
-              const next = MODELS[(MODELS.findIndex((m) => m.id === model) + step + MODELS.length) % MODELS.length];
-              if (next === undefined) return;
-              chooseModel(next.id);
-              const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button");
-              buttons[MODELS.indexOf(next)]?.focus();
-            }}
-          >
-            {MODELS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={m.id === model}
-                tabIndex={m.id === model ? 0 : -1}
-                title={m.hint}
-                onClick={() => chooseModel(m.id)}
-                className={modelOption}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          <ModelPicker model={model} onChange={chooseModel} compact={narrow} />
           <button
             type="button"
             aria-label="Send (Enter)"
@@ -236,6 +210,18 @@ export function PromptBar({
           >
             <SendIcon />
           </button>
+          {onOpenPanel !== undefined ? (
+            <button
+              type="button"
+              aria-label="Open as panel"
+              title="Open the requests as a panel beside the board"
+              data-opens-requests-panel=""
+              onClick={onOpenPanel}
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink-muted hover:bg-ground hover:text-ink"
+            >
+              {openPanelIcon}
+            </button>
+          ) : null}
         </div>
       </div>
       <p role="status" className="sr-only">

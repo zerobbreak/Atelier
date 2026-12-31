@@ -74,6 +74,7 @@ export function parseSaved(raw: unknown): Saved | null {
     ratio: typeof ratioRaw === "number" ? clampRatio(ratioRaw) : 0.5,
     layersCollapsed: isBool(raw["layersCollapsed"], false),
     inspectorCollapsed: isBool(raw["inspectorCollapsed"], false),
+    requestsOpen: isBool(raw["requestsOpen"], false),
     hintDismissed: isBool(raw["hintDismissed"], false),
     viewports,
   };

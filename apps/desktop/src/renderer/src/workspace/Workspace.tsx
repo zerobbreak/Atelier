@@ -62,8 +62,12 @@ import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
 import type { EditSession } from "./useEditing.ts";
 import { useFollowRun } from "./useFollowRun.ts";
 import type { CommitOutcome } from "./inputs.tsx";
-import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
+import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, isOpen, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
 import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
+import type { PromptScope } from "./PromptBar.tsx";
+import { RequestsPanel } from "./RequestsPanel.tsx";
+import { buildThread } from "./requestsModel.ts";
+import { useRequestsPanel } from "./useRequestsPanel.ts";
 import type { ModelId } from "../../../shared/models.ts";
 import { SuggestedTab, SuggestionItem } from "./SuggestedTab.tsx";
 import type { PartInfo } from "./SuggestedTab.tsx";
@@ -536,6 +540,8 @@ export function Workspace({
 
   /** Opens the inspector on its Design tab and asks it to focus the name or the text field. */
   const requestField = (kind: "name" | "content") => {
+    // The inspector is under the Requests panel while it is open: the panel gives way, and the keyboard goes to the field.
+    if (state.requestsOpen) panelUi.close(false);
     if (state.inspectorCollapsed) dispatch({ type: "toggle-inspector" });
     setInspectorTab("design");
     setFocusRequest({ kind, n: ++requestCount.current });
@@ -874,7 +880,7 @@ export function Workspace({
   const [draft, setDraft] = useState("");
   const [removedFor, setRemovedFor] = useState<string | null>(null);
   const [focusBar, setFocusBar] = useState(0);
-  const [listToken, setListToken] = useState(0);
+  const barWanted = useRef(false);
   const scopeKey = agentBoard !== null && agentLocated !== null ? `${agentBoard.id}\u0000${agentLocated.node.id}` : null;
   const scopeSelected = agentLocated !== null && scopeKey !== removedFor;
 
@@ -885,7 +891,9 @@ export function Workspace({
       return true;
     }
     setRemovedFor(null);
-    setFocusBar((n) => n + 1);
+    // With the Requests panel open, the composer in it is the field to ask in.
+    if (state.requestsOpen) panelUi.focusComposer();
+    else setFocusBar((n) => n + 1);
     return true;
   };
   const askReason = agentBroken !== null ? "The file that holds requests can't be used. Start a new one in the bar at the bottom." : undefined;
@@ -1123,10 +1131,30 @@ export function Workspace({
     const there = board === undefined ? undefined : entry.nodeIds.find((id) => id !== board.root.id && selectionForId(board, id) !== null);
     goToPart(entry.boardId, there ?? null);
   };
-  const showRequests = () => setListToken((n) => n + 1);
+  // The agents pill, OpenTarget.show "requests" and the bar's "Open as panel" all open the Requests panel.
+  const panelUi = useRequestsPanel({
+    open: state.requestsOpen,
+    setOpen: (open) => dispatch({ type: "set-requests", open }),
+    restoreFocus: () => {
+      // The bar may not be back on screen yet: it takes the keyboard as it mounts.
+      barWanted.current = true;
+      setFocusBar((n) => n + 1);
+    },
+  });
+  useEffect(() => {
+    barWanted.current = false;
+  }, [focusBar]);
+  const showRequests = panelUi.openPanel;
+  // Only worked out while the panel shows.
+  const thread = useMemo(
+    () => (state.requestsOpen ? buildThread({ requests: agent.requests, state: agent.state, project, boardTitle }) : { items: [], older: 0 }),
+    [state.requestsOpen, agent.requests, agent.state, project],
+  );
   const showSuggestions = () => {
     const target = boardWithSuggestions(project, pending, agentBoard?.id ?? "");
     if (target === null) return;
+    // The Suggested tab is in the inspector, which the Requests panel covers while it is open.
+    if (state.requestsOpen) panelUi.close(false);
     if (target !== agentBoard?.id) dispatch({ type: "open-board", boardId: target });
     if (state.inspectorCollapsed) dispatch({ type: "toggle-inspector" });
     setInspectorTab("suggested");
@@ -1576,7 +1604,7 @@ export function Workspace({
       markers,
       focus: watching,
       onMarker: (nodeId) => showPart(model.board.id, nodeId),
-      reserveBottom: index === focusIndex ? PROMPT_BAR_RESERVE_PX : 0,
+      reserveBottom: index === focusIndex && !state.requestsOpen ? PROMPT_BAR_RESERVE_PX : 0,
       card:
         mine.length === 0 ? null : (
           <SuggestionCard
@@ -1599,23 +1627,25 @@ export function Workspace({
   const flowPart: "step" | "arrow" | null =
     flowStepNow !== null ? "step" : focusReport !== null && arrowSel !== null && arrowSel.boardId === focusBoard.id && findArrow(focusReport, arrowSel.id, arrowSel.index) !== null ? "arrow" : null;
   const clusterSelected = cluster !== null && agentLocated !== null && agentLocated.ancestors.length === 0 && agentLocated.node === cluster.artboard;
+  // What a new request is about: the bar and the Requests panel both say this, and both send it the same way.
+  const promptScope: PromptScope =
+    rowScoped && rowOnBar !== null
+      ? { kind: "row", name: plain(rowOnBar.name, 60) }
+      : scopeSelected && agentLocated !== null && flowPart === "step" && flowStepName !== null
+        ? { kind: "step", name: flowStepName }
+        : scopeSelected && agentLocated !== null
+          ? clusterSelected
+            ? { kind: "cluster", name: labelFor(agentLocated.node) }
+            : { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) }
+          : { kind: "board", name: boardTitle(focusBoard) };
+  const onRemoveScope = rowScoped ? () => setRemovedFor(rowScopeKey) : scopeSelected ? () => setRemovedFor(scopeKey) : null;
   const promptBar = (paneHeight: number) =>
     agentBroken !== null ? (
       <BrokenAgentNotice message={agentBroken} onReset={() => void agent.reset()} />
     ) : (
       <PromptBar
-        scope={
-          rowScoped && rowOnBar !== null
-            ? { kind: "row", name: plain(rowOnBar.name, 60) }
-            : scopeSelected && agentLocated !== null && flowPart === "step" && flowStepName !== null
-            ? { kind: "step", name: flowStepName }
-            : scopeSelected && agentLocated !== null
-            ? clusterSelected
-              ? { kind: "cluster", name: labelFor(agentLocated.node) }
-              : { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) }
-            : { kind: "board", name: boardTitle(focusBoard) }
-        }
-        onRemoveScope={rowScoped ? () => setRemovedFor(rowScopeKey) : scopeSelected ? () => setRemovedFor(scopeKey) : null}
+        scope={promptScope}
+        onRemoveScope={onRemoveScope}
         draft={draft}
         onDraft={setDraft}
         chips={starterChips(
@@ -1645,10 +1675,14 @@ export function Workspace({
         showHint={agent.requests.some((r) => r.status === "queued") && !anyPickedUp(agent.state !== null && agent.state.status === "ok" ? agent.state.requests : [])}
         onCancel={(id) => void agent.cancel(id)}
         onClear={agent.clearFinished}
-        listToken={listToken}
+        listToken={0}
         runInfo={follow.runInfo}
+        onOpenPanel={panelUi.openPanel}
+        focusOnMount={barWanted.current}
       />
     );
+
+  const scopeBoardName = boardTitle((rowScoped && rowOnBar !== null ? boardsById.get(rowOnBar.boardId) : undefined) ?? focusBoard);
 
   const layers = (
     <LayersPanel
@@ -1841,7 +1875,7 @@ export function Workspace({
                           agent={canvasFor(index, model)}
                           onAsk={askAgent}
                           {...(askReason !== undefined ? { askReason } : {})}
-                          {...(focusIndex === index ? { renderOver: promptBar } : {})}
+                          {...(focusIndex === index && !state.requestsOpen ? { renderOver: promptBar } : {})}
                           quotesOnly={quotesOnly.has(model.board.id)}
                           onShowAll={(id) => setQuotes(id, false)}
                           onAddCluster={addCluster}
@@ -1887,7 +1921,35 @@ export function Workspace({
               </div>
             </div>
           </div>
-          {state.inspectorCollapsed ? (
+          {state.requestsOpen ? (
+            <RequestsPanel
+              thread={thread}
+              now={now}
+              broken={agentBroken}
+              loaded={agent.state !== null}
+              onReset={() => void agent.reset()}
+              scope={promptScope}
+              boardName={scopeBoardName}
+              onRemoveScope={onRemoveScope}
+              draft={draft}
+              onDraft={setDraft}
+              onSend={sendRequest}
+              onRun={(id, model) => void agent.run(id, model)}
+              onCancel={(id) => void agent.cancel(id)}
+              onClear={agent.clearFinished}
+              finished={agent.requests.filter((r) => !isOpen(r)).length}
+              runInfo={follow.runInfo}
+              showHint={agent.requests.some((r) => r.status === "queued") && !anyPickedUp(agent.state !== null && agent.state.status === "ok" ? agent.state.requests : [])}
+              deciding={deciding}
+              onAccept={(s) => void acceptSuggestion(s)}
+              onDismiss={(s) => void dismissSuggestion(s)}
+              onShow={(s) => showPart(s.boardId, s.nodeId)}
+              reverting={reverting}
+              onRevert={(id) => void revertEdit(id)}
+              onClose={() => panelUi.close()}
+              focusToken={panelUi.focusToken}
+            />
+          ) : state.inspectorCollapsed ? (
             <CollapsedStrip
               side="right"
               panelLabel="Inspector"

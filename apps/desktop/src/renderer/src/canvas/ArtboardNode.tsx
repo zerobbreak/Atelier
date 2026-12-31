@@ -43,12 +43,16 @@ export function ArtboardLabel({ id, name, size, count }: { id: string; name: str
   );
 }
 
+/** The frame's corners: the artboard's own, `edge` wider. `radius` is a computed border-radius, so its lengths are in px. */
+export const frameRadius = (radius: string, edge: number): string =>
+  radius.replace(/(\d*\.?\d+)px/g, (_, n: string) => (Number(n) > 0 ? `${Number(n) + edge}px` : "0px"));
+
 /**
  * A thin edge and a soft shadow just outside the artboard, so each screen reads as its own sheet on the canvas
  * whatever its colours are (a white screen on a pale canvas has no edge of its own). Kept about the same thickness
  * on screen at every zoom, like the label. It sits outside the artboard and takes no clicks, so it changes no size.
  */
-function ArtboardFrame() {
+function ArtboardFrame({ radius }: { radius: string }) {
   const zoom = useViewportStore((s) => s.transform[2]);
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const edge = 1.5 / z;
@@ -59,6 +63,7 @@ function ArtboardFrame() {
       className="pointer-events-none absolute text-ink"
       style={{
         inset: -edge,
+        borderRadius: frameRadius(radius, edge),
         border: `${edge}px solid color-mix(in srgb, currentColor 32%, transparent)`,
         boxShadow: `0 ${3 / z}px ${14 / z}px color-mix(in srgb, currentColor 16%, transparent)`,
       }}
@@ -76,6 +81,7 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const element = useMemo(() => renderArtboard(node, ctx), [node, ctx]);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [drawn, setDrawn] = useState<{ w: number; h: number } | null>(null);
+  const [radius, setRadius] = useState("0px");
   const body = useCallback(
     (el: HTMLDivElement | null) => {
       bodyRef.current = el;
@@ -91,6 +97,7 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
+    setRadius(el.firstElementChild ? getComputedStyle(el.firstElementChild).borderRadius || "0px" : "0px");
     const read = () => {
       const w = el.offsetWidth;
       const h = el.offsetHeight;
@@ -107,7 +114,7 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const h = dimension(stored.h, drawn?.h ?? null);
   return (
     <>
-      <ArtboardFrame />
+      <ArtboardFrame radius={radius} />
       <ArtboardLabel id={id} name={labelFor(node)} size={w !== null && h !== null ? `${w} × ${h}` : null} count={count} />
       <div ref={body} {...{ [BODY_ATTR]: id }} {...(ctx.quotes !== undefined ? { "data-quotes-only": "true" } : {})}>
         {element}

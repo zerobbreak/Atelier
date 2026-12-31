@@ -32,8 +32,35 @@ export function requestStatus(r: AgentRequestInfo): string {
 /** Where to find the command. Its name has the connection's name in it, so it is described, not spelled out. */
 export const HOW_TO_START = "In Claude Code, type / and pick the entry ending in handle_requests.";
 
+/** What to do with a request that waits: press Run, or start it in your own Claude Code. The list and the Requests panel say it the same way. */
+export function RequestHint({ className = "px-1 pt-2" }: { className?: string }) {
+  return (
+    <div className={`${className} text-[12px] leading-4 text-ink-muted`}>
+      <p>Atelier runs a request in your Claude Code with the model you pick. Press Run on a waiting one. Prefer your own session? {HOW_TO_START}</p>
+      <details className="mt-1">
+        <summary className="w-fit cursor-pointer font-medium text-ink select-none">How this works</summary>
+        <ol className="mt-1 list-decimal pl-4">
+          <li>Your request waits in a notes file inside the project folder, and Atelier starts your Claude Code on it with the model chosen next to Send.</li>
+          <li>Claude Code only reads the design and leaves suggestions here and in the Suggested tab. It can't edit the board. Nothing changes until you accept.</li>
+          <li>Heavier models use your Claude limit faster. To use your own session instead, run the command that ends in handle_requests.</li>
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+/** The words of the Run and Retry button and of Cancel, for the list and the panel. */
+export const runWords = {
+  label: (r: Pick<AgentRequestInfo, "note">, model: ModelId): string => `${r.note ? "Retry" : "Run"} · ${modelInfo(model).label}`,
+  title: (model: ModelId): string => `Run this request with ${modelInfo(model).label}. ${modelInfo(model).hint}`,
+  cancelTitle: "Take this request back. Nothing has changed on the board.",
+} as const;
+
+/** Only a request nobody is working on can be started here. One that is being worked on, by Atelier or by someone's own Claude Code, is left alone. */
+export const canRunRequest = (r: AgentRequestInfo): boolean => r.status === "queued" && !r.running;
+
 /** Re-renders once a second while `on`, so a running clock keeps counting between the state updates main sends. */
-function useSecond(on: boolean): number {
+export function useSecond(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;
@@ -78,17 +105,17 @@ function RequestRow({
           <button
             type="button"
             onClick={() => onRun(request.id)}
-            title={`Run this request with ${modelInfo(runModel).label}. ${modelInfo(runModel).hint}`}
+            title={runWords.title(runModel)}
             className="h-7 shrink-0 cursor-pointer rounded-control border border-line-strong bg-surface px-2 text-[12px] font-medium hover:bg-ground"
           >
-            {request.note ? "Retry" : "Run"} · {modelInfo(runModel).label}
+            {runWords.label(request, runModel)}
           </button>
         ) : null}
         {active ? (
           <button
             type="button"
             onClick={() => onCancel(request.id)}
-            title="Take this request back. Nothing has changed on the board."
+            title={runWords.cancelTitle}
             className="h-7 shrink-0 cursor-pointer rounded-control border border-line px-2 text-[12px] font-medium hover:bg-ground"
           >
             Cancel
@@ -228,19 +255,7 @@ export function RequestList({
               <RequestRow key={r.id} request={r} now={now} onCancel={onCancel} onClear={onClear} runModel={runModel} onRun={onRun} info={runInfo?.(r) ?? null} />
             ))}
           </ul>
-          {showHint && !requests.some((r) => r.running) ? (
-            <div className="px-1 pt-2 text-[12px] leading-4 text-ink-muted">
-              <p>Atelier runs a request in your Claude Code with the model you pick. Press Run on a waiting one. Prefer your own session? {HOW_TO_START}</p>
-              <details className="mt-1">
-                <summary className="w-fit cursor-pointer font-medium text-ink select-none">How this works</summary>
-                <ol className="mt-1 list-decimal pl-4">
-                  <li>Your request waits in a notes file inside the project folder, and Atelier starts your Claude Code on it with the model chosen next to Send.</li>
-                  <li>Claude Code only reads the design and leaves suggestions here and in the Suggested tab. It can't edit the board. Nothing changes until you accept.</li>
-                  <li>Heavier models use your Claude limit faster. To use your own session instead, run the command that ends in handle_requests.</li>
-                </ol>
-              </details>
-            </div>
-          ) : null}
+          {showHint && !requests.some((r) => r.running) ? <RequestHint /> : null}
         </>
       )}
     </section>

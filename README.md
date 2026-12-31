@@ -95,7 +95,7 @@ On a Handoff board, pick a screen and choose **Hand off…**. Atelier writes a f
 | Components, research and flow boards with their own views | Works |
 | Board graph, with links between boards | Works |
 | Handoff view, and handing a screen to Claude Code or Codex with a prompt, pictures and design details | Works on Windows; elsewhere it makes the folder and a command to copy |
-| Requests panel | In progress |
+| Requests panel: your requests, what Claude is doing, and its suggestions in one list | Works |
 | Code export, checked against the design | Planned |
 | Skills and a team of agents (UX, copy, accessibility, QA) | Planned |
 | Installers | Planned |

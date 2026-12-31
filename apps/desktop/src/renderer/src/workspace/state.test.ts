@@ -52,9 +52,11 @@ describe("a new workspace", () => {
       ratio: 0.3,
       layersCollapsed: true,
       inspectorCollapsed: false,
+      requestsOpen: true,
       hintDismissed: true,
     };
     const state = initWorkspace(boards, "res", remembered);
+    expect(state.requestsOpen).toBe(true);
     expect(state.tabs).toEqual(["cmp", "res"]);
     expect(state.layout).toBe("split");
     expect(state.ratio).toBe(0.3);
@@ -72,6 +74,7 @@ describe("a new workspace", () => {
       ratio: 0.5,
       layersCollapsed: false,
       inspectorCollapsed: false,
+      requestsOpen: false,
       hintDismissed: false,
     });
     expect(state.layout).toBe("single");
@@ -285,6 +288,16 @@ describe("what is remembered", () => {
     hintDismissed: true,
     viewports: { a: { x: 1, y: 2, zoom: 0.5 } },
     ...over,
+  });
+
+  it("remembers whether the Requests panel is open, and treats anything else as closed", () => {
+    const open = rememberedOf(run(fresh(), { type: "set-requests", open: true }));
+    expect(open.requestsOpen).toBe(true);
+    expect(parseSaved({ version: 1, ...open, viewports: {} })).toMatchObject({ requestsOpen: true });
+    expect(parseSaved(saved())).toMatchObject({ requestsOpen: false });
+    expect(parseSaved(saved({ requestsOpen: "yes" }))).toMatchObject({ requestsOpen: false });
+    const same = run(fresh(), { type: "set-requests", open: false });
+    expect(run(same, { type: "set-requests", open: false })).toBe(same);
   });
 
   it("accepts what it wrote, and nothing else", () => {
