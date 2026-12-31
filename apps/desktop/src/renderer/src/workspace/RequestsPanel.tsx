@@ -459,7 +459,7 @@ export function RequestsPanel(props: RequestsPanelProps) {
           </div>
         ) : empty ? (
           <p className="text-[13px] leading-5 text-ink-muted" data-testid="panel-empty">
-            No requests yet. Write what you'd like changed below. It waits here until you run it, and Claude leaves suggestions for you to accept or dismiss. Nothing changes on the board until you do.
+            No requests yet. Write what you'd like changed below. Claude starts on it when you press Send, and leaves suggestions for you to accept or dismiss. Nothing changes on the board until you do.
           </p>
         ) : (
           <>

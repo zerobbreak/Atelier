@@ -49,6 +49,11 @@ body {
   outline-offset: 2px;
 }
 
+/* Tabs fill their bar, which cuts off anything outside them, so their ring goes inside. */
+[role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Browsers paint these blue by default. */
 input[type="radio"],
 input[type="checkbox"] {
