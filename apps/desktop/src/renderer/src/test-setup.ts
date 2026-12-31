@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(() => cleanup());
+
+// How long findBy… and waitFor keep looking before they fail. The default 1 s is too short on a busy machine; a test that passes is no slower.
+configure({ asyncUtilTimeout: 10_000 });
 
 // jsdom has no HTMLDialogElement.showModal/close. Add minimal versions only when they are missing.
 if (typeof HTMLDialogElement !== "undefined") {

@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    maxWorkers: "50%", // one worker per core runs a computer with 8 GB out of memory, and then healthy tests time out
     projects: [
       {
         test: {

@@ -113,7 +113,7 @@ describe("edit, undo and redo on real folders", () => {
       expect(withoutTime(await read()), `redo of edit ${i - 1}`).toEqual(withoutTime(states[i]!));
     }
     expect((await sessions.history(folder)).redo).toBeNull();
-  });
+  }, 120_000); // over 40 real saves to disk
 
   it("starts a new redo trail with every new edit", async () => {
     await sessions.edit(folder, setText("title", "One"));
