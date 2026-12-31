@@ -57,7 +57,7 @@ export const NOT_TRACKED_WHY = {
 } as const;
 
 export const BUILDER_WHY = {
-  agent: "Atelier doesn't start or track an agent. Your own Claude Code reads requests from the prompt bar.",
+  agent: "Atelier doesn't record who builds a screen. To give this one to an agent, press Hand off…",
   branch: "Atelier doesn't create or track branches yet.",
   open: "Design to code isn't built yet, so there is nothing to open.",
 } as const;
