@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardKind, ComponentInfo, ComponentInstance, Project, Theme } from "@atelier/schema";
 import type { BoardFlowReport } from "@atelier/schema";
-import { artboardOfRow, artboardsOf, buildComponentIndex, buildPrompt, checkFlows, findNode, flowCountsLine, handoffRows, handoffSummary, instancesByComponent, packageFor, walkNodes } from "@atelier/schema";
+import { artboardOfRow, artboardsOf, buildComponentIndex, buildPrompt, checkFlows, findNode, flowCountsLine, handoffImages, handoffRows, handoffSummary, instancesByComponent, packageFor, walkNodes } from "@atelier/schema";
 import type { HandoffRow } from "@atelier/schema";
 import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account, OpenTarget } from "../app/reducer.ts";
@@ -74,6 +74,7 @@ import { activityOf, agentPartKeys, appliedMarks, editsOnPart, emptySeen, loadSe
 import type { SeenAt } from "./activityView.ts";
 import { AppliedNotice } from "./AppliedNotice.tsx";
 import { HistoryWindow } from "./HistoryWindow.tsx";
+import { HandoffDialog } from "./HandoffDialog.tsx";
 import { HandoffInspector } from "./HandoffInspector.tsx";
 import { HandoffStatusGroup } from "./HandoffStatusGroup.tsx";
 import { PromptDialog } from "./PromptDialog.tsx";
@@ -171,6 +172,7 @@ export function Workspace({
   const [handoffSel, setHandoffSel] = useState<{ boardId: string; key: string } | null>(null);
   const [handoffNote, setHandoffNote] = useState<{ key: string; text: string } | null>(null);
   const [promptDialog, setPromptDialog] = useState<{ refused: boolean } | null>(null);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffReveal, setHandoffReveal] = useState<{ key: string; n: number } | null>(null);
   const revealCount = useRef(0);
   const [quotesOnly, setQuotesOnly] = useState<ReadonlySet<string>>(() => new Set());
@@ -303,15 +305,23 @@ export function Workspace({
     return () => clearTimeout(timer);
   }, [handoffNote]);
   // What the panel's buttons do is read from here when pressed, so the panels keep their identity between renders.
-  const rowActs = useRef<{ select: (boardId: string, key: string, fromLayers: boolean) => void; preview: () => void; copy: () => void; open: () => void }>({
+  const rowActs = useRef<{ select: (boardId: string, key: string, fromLayers: boolean) => void; preview: () => void; copy: () => void; open: () => void; handoff: () => void }>({
     select: () => undefined,
     preview: () => undefined,
     copy: () => undefined,
     open: () => undefined,
+    handoff: () => undefined,
   });
   const onRowSelect = useCallback((boardId: string, key: string) => rowActs.current.select(boardId, key, false), []);
   const onRowPreview = useCallback(() => rowActs.current.preview(), []);
   const onRowCopy = useCallback(() => rowActs.current.copy(), []);
+  const onRowHandoff = useCallback(() => rowActs.current.handoff(), []);
+  // How many pictures a package of the chosen screen will hold: the screen and the components it uses (the plan main draws).
+  const handoffPictures = useMemo(() => {
+    if (handoffRow === null || handoffPack === null || !handoffPack.found) return null;
+    const plan = handoffImages(project, [handoffRow], components);
+    return { screens: plan.screens.length, components: plan.components.length };
+  }, [project, handoffRow, handoffPack, components]);
   const handoffCut = handoffPrompt?.cut ?? false;
   const handoffFull = handoffPrompt?.fullLength ?? 0;
   const handoffHasPrompt = handoffPrompt !== null;
@@ -329,10 +339,12 @@ export function Workspace({
       note: key === null ? null : handoffNoteText,
       onPreview: onRowPreview,
       onCopy: onRowCopy,
+      onHandoff: onRowHandoff,
+      pictures: key === null ? null : handoffPictures,
       reveal: key !== null && handoffReveal !== null && handoffReveal.key === key ? handoffReveal : null,
     };
   };
-  const handoffDeps = [handoffAll, handoffTotals, handoffSel, handoffPack, handoffHasPrompt, handoffCut, handoffFull, handoffNoteText, handoffReveal];
+  const handoffDeps = [handoffAll, handoffTotals, handoffSel, handoffPack, handoffHasPrompt, handoffCut, handoffFull, handoffNoteText, handoffReveal, handoffPictures];
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const handoff0 = useMemo(() => makeHandoff(board0), [board0?.id, board0?.kind, ...handoffDeps]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -371,8 +383,8 @@ export function Workspace({
   const editing = useEditing({
     path,
     project,
-    onSaved: onEdited,
     ...(session !== undefined ? { session } : {}),
+    onSaved: onEdited,
     onSelect: (id, selection) => select(id, selection),
     onCreated: (id) => dispatch({ type: "open-board", boardId: id }),
     onAgentState: agent.applyState,
@@ -937,6 +949,9 @@ export function Workspace({
         }
       });
     },
+    handoff: () => {
+      if (handoffRow !== null && handoffPack !== null && handoffPack.found) setHandoffOpen(true);
+    },
     open: () => {
       const artboard = handoffRow === null ? null : artboardOfRow(project, handoffRow);
       if (handoffRow === null || artboard === null) return editing.report("That screen isn't on its board any more.");
@@ -1311,7 +1326,6 @@ export function Workspace({
     setJump((j) => ({ boardId: result.boardId, artboardIndex: result.selection ? result.selection.artboardIndex : null, n: (j?.n ?? 0) + 1 }));
   };
 
-  // ---- the board is gone from the project ----
   // Opened from the graph or from search with somewhere to go: it is taken once, as this opens.
   const landed = useRef(false);
   useEffect(() => {
@@ -1324,6 +1338,7 @@ export function Workspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---- the board is gone from the project ----
   if (board0 === undefined) {
     // Another open tab is still there: the tabs are being tidied this very moment, so show nothing for one frame.
     if (project.boards.some((b) => state.tabs.includes(b.id))) return null;
@@ -1889,6 +1904,8 @@ export function Workspace({
               note={rowOnBar === null ? null : handoffNoteText}
               onPreview={onRowPreview}
               onCopy={onRowCopy}
+              onHandoff={onRowHandoff}
+              pictures={rowOnBar === null ? null : handoffPictures}
               onOpenScreen={() => rowActs.current.open()}
               activity={handoffActivity}
               agentBroken={agentBroken !== null}
@@ -1982,6 +1999,17 @@ export function Workspace({
             goToPart(entry.boardId, nodeId);
           }}
           onClose={() => setHistoryOpen(false)}
+        />
+      ) : null}
+      {handoffOpen && handoffRow !== null ? (
+        <HandoffDialog
+          project={project}
+          projectPath={path}
+          rows={handoffAll}
+          initialKey={handoffRow.key}
+          index={components}
+          copy={copyText}
+          onClose={() => setHandoffOpen(false)}
         />
       ) : null}
       {promptDialog !== null && handoffRow !== null && handoffPrompt !== null ? (

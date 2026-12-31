@@ -119,6 +119,8 @@ export type MockApi = {
   artifactsList: Mock<AtelierApi["artifacts"]["list"]>;
   artifactsAdd: Mock<AtelierApi["artifacts"]["add"]>;
   artifactsRemove: Mock<AtelierApi["artifacts"]["remove"]>;
+  /** The handoff calls, as mocks. By default nothing is installed, no folder is picked and a package holds one screen. */
+  handoff: { [K in keyof AtelierApi["handoff"]]: Mock<AtelierApi["handoff"][K]> };
 };
 
 /** Installs a mocked window.atelier. Defaults: signed in, no recent projects. */
@@ -411,6 +413,28 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     }),
   } satisfies { [K in keyof AtelierApi["agent"]]: Mock<AtelierApi["agent"][K]> };
 
+  const handoffApi = {
+    agents: vi.fn<AtelierApi["handoff"]["agents"]>(async () => [
+      { id: "claude", name: "Claude Code", available: true, why: null },
+      { id: "codex", name: "Codex", available: false, why: "Codex isn't installed, or isn't on your PATH." },
+    ]),
+    pickCodeFolder: vi.fn<AtelierApi["handoff"]["pickCodeFolder"]>(async () => ({ id: "3f1c2b5e-0000-4000-8000-000000000001", name: "code", path: "C:\\code" })),
+    make: vi.fn<AtelierApi["handoff"]["make"]>(async () => ({
+      packageId: "3f1c2b5e-0000-4000-8000-000000000002",
+      folder: "C:\\Atelier\\opened-project\\handoff\\screen",
+      screens: 1,
+      components: 0,
+      notDrawn: [],
+      scaled: [],
+      skipped: [],
+      cut: false,
+      promptText: "# Handoff",
+      promptCut: false,
+    })),
+    launch: vi.fn<AtelierApi["handoff"]["launch"]>(async () => ({ state: "opened", message: "Opened in Claude Code" })),
+    openFolder: vi.fn<AtelierApi["handoff"]["openFolder"]>(async () => undefined),
+  } satisfies { [K in keyof AtelierApi["handoff"]]: Mock<AtelierApi["handoff"][K]> };
+
   const api: AtelierApi = {
     auth: { status, login, cancelLogin, onLoginUrl },
     projects: { listRecent, pickFolder, create, open, saveBrain, edit, undo, redo, history, watch, unwatch, onChanged },
@@ -418,6 +442,7 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     account: { status: accountStatus, signUp: accountSignUp, signIn: accountSignIn, signOut: accountSignOut },
     api: { health: apiHealth },
     artifacts: { list: artifactsList, add: artifactsAdd, remove: artifactsRemove },
+    handoff: handoffApi,
     openExternal,
   };
   Object.defineProperty(window, "atelier", { configurable: true, value: api });
@@ -460,6 +485,7 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
     unwatch,
     onChanged,
     unsubscribeChanged,
+    handoff: handoffApi,
     emitChanged: (change) => {
       if (change.state === "ok") remember(change.project); // what a later edit works on
       for (const cb of [...changedCallbacks]) cb(change);

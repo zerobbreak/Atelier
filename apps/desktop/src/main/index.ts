@@ -8,13 +8,16 @@ import { createAgentRunner } from "./agent-runner.ts";
 import { locateMcpServer } from "./mcp-server-path.ts";
 import { createApiClient } from "./api-client.ts";
 import { createChangeSequence } from "./change-sequence.ts";
+import { createLauncher } from "./handoff-agents.ts";
+import { createDrawer, type DrawEvent, type DrawWindow } from "./handoff-draw.ts";
+import { createHandoffService } from "./handoff-service.ts";
 import { registerHandlers } from "./ipc-handlers.ts";
 import { createLocalArtifacts } from "./local-artifacts.ts";
 import { createProject, listRecent, openProject, readProject, saveBrain, updateProject } from "./projects.ts";
 import { createProjectSessions } from "./project-session.ts";
 import { watchProject } from "./project-watcher.ts";
 import { publicConfig } from "./public-config.ts";
-import { isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
+import { drawWindowOptions, isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
 
 const location = resolveAppLocation({
   isPackaged: app.isPackaged,
@@ -22,10 +25,40 @@ const location = resolveAppLocation({
   indexPath: join(__dirname, "../renderer/index.html"),
 });
 
+// The hidden window that draws pictures for a handoff. It is a copy of the app window (see drawWindowOptions) that loads the
+// same page with #draw, is never shown, and is destroyed after every picture. It may call only the two draw channels.
+function createDrawWindow(): DrawWindow {
+  const win = new BrowserWindow(drawWindowOptions(join(__dirname, "../preload/index.js")));
+  return {
+    webContents: win.webContents,
+    load: () =>
+      new Promise<void>((resolve, reject) => {
+        win.webContents.once("did-finish-load", () => resolve());
+        win.webContents.once("did-fail-load", () => reject(new Error("The page didn't load")));
+        if (location.devServerUrl) void win.loadURL(`${location.devServerUrl}#draw`).catch(reject);
+        else void win.loadFile(join(__dirname, "../renderer/index.html"), { hash: "draw" }).catch(reject);
+      }),
+    destroy: () => {
+      if (!win.isDestroyed()) win.destroy();
+    },
+  };
+}
+
+const drawer = createDrawer({
+  createWindow: createDrawWindow,
+  ipc: { handle: (channel, listener) => ipcMain.handle(channel, (event, ...args) => listener(event as unknown as DrawEvent, ...args)) },
+  isAppUrl: (url) => isAppUrl(url, location),
+});
+
+/** The app's own windows: the hidden drawing window is not one, so it can't keep the app open or stop `activate` from opening one. */
+const appWindows = (): BrowserWindow[] => BrowserWindow.getAllWindows().filter((w) => !drawer.isDrawContents(w.webContents));
+
 function createWindow(): void {
   const win = new BrowserWindow(windowOptions(join(__dirname, "../preload/index.js")));
 
   win.once("ready-to-show", () => win.show());
+  // A picture still being drawn when the last app window closes must not keep the app alive.
+  win.on("closed", () => drawer.destroyAll());
 
   if (location.devServerUrl) void win.loadURL(location.devServerUrl);
   else void win.loadFile(join(__dirname, "../renderer/index.html"));
@@ -73,9 +106,25 @@ const runner = createAgentRunner({
 });
 const agent = createAgentService({ sessions: editing, runner });
 
+const handoff = createHandoffService({
+  drawer,
+  readProject: readProjectSnapshot,
+  launcher: createLauncher(),
+  pickFolder: async () => {
+    const result = await dialog.showOpenDialog({ properties: ["openDirectory"], title: "Choose your code folder" });
+    const [first] = result.filePaths;
+    return result.canceled || first === undefined ? null : first;
+  },
+  openPath: (path) => shell.openPath(path),
+});
+
 registerHandlers(ipcMain, {
   userDataDir: app.getPath("userData"),
-  isTrustedSender: (event) => isTrustedSender(event, location),
+  // The hidden drawing window shows the app's page too, so it would pass the address check: it is refused here by what it is.
+  isTrustedSender: (event) => {
+    const id = (event.sender as { id?: unknown }).id;
+    return !(typeof id === "number" && drawer.isDrawContents({ id })) && isTrustedSender(event, location);
+  },
   getAuthStatus,
   login,
   cancelLogin,
@@ -100,6 +149,7 @@ registerHandlers(ipcMain, {
   editing,
   agent,
   runner,
+  handoff,
   // Stored in the project folder. The Atelier account and Neon Function stay wired above for a later,
   // optional cloud sync, but no project data is sent to them.
   artifacts: createLocalArtifacts({
@@ -117,7 +167,7 @@ void app.whenReady().then(() => {
   if (process.platform !== "darwin") Menu.setApplicationMenu(null);
   createWindow();
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (appWindows().length === 0) createWindow();
   });
 });
 
@@ -128,6 +178,7 @@ void app.whenReady().then(() => {
 let quitting = false;
 app.on("before-quit", (event) => {
   void cancelLogin();
+  drawer.destroyAll();
   runner.killAllSync(); // a run left going would keep spending the person's Claude limit with no window to show it
   agent.clearAllSelectionsSync(); // at once, whatever happens next
   if (quitting) return;

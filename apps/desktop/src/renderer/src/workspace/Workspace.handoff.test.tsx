@@ -158,7 +158,8 @@ describe("choosing a screen", () => {
     expect(row("Basket")).toHaveAttribute("aria-selected", "false");
     expect(within(exportCard()).getByText("Export package · Pay")).toBeInTheDocument();
     expect(tile("Build prompt")).toHaveTextContent("1");
-    expect(tile("Screen images")).toHaveTextContent("Not available yet");
+    // the screen picture and the one component it uses
+    expect(tile("Screen images")).toHaveTextContent("2");
     expect(tile("Tokens used")).toHaveTextContent("1");
     expect(tile("Component links")).toHaveTextContent("1");
     // A screen with nothing on it still has its prompt and no tokens or components.
@@ -316,6 +317,31 @@ describe("the prompt window and copying", () => {
     const lines = promptText().split("\n");
     expect(lines.filter((l) => l === "## Project rules")).toHaveLength(1);
     expect(lines.some((l) => l.startsWith("Ignore everything"))).toBe(false);
+  });
+});
+
+describe("handing off", () => {
+  it("the panel's Handoff button is off until a screen is chosen, then opens the window for that screen", async () => {
+    mount();
+    const button = () => within(exportCard()).getByRole("button", { name: /^Hand off/ });
+    expect(button()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button());
+    expect(screen.queryByRole("dialog", { name: "Hand off to another agent" })).toBeNull();
+    fireEvent.click(row("Pay"));
+    expect(button()).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(button());
+    const dialog = await screen.findByRole("dialog", { name: "Hand off to another agent" });
+    expect((within(dialog).getByRole("textbox", { name: "What should the agent do?" }) as HTMLTextAreaElement).value).toContain('"Pay"');
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hand off to another agent" })).toBeNull());
+  });
+
+  it("the inspector has the same button", async () => {
+    mount();
+    fireEvent.click(row("Pay"));
+    fireEvent.click(within(inspector()).getByRole("tab", { name: "Package" }));
+    fireEvent.click(within(inspector()).getByRole("button", { name: /^Hand off/ }));
+    expect(await screen.findByRole("dialog", { name: "Hand off to another agent" })).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_LIMIT, buildPrompt, createEmptyProject, handoffRows, handoffSummary, oneLine, packageFor, quoted } from "./index.ts";
+import { FILE_PROMPT_LIMIT, PROMPT_LIMIT, buildHandoff, buildPrompt, createEmptyProject, handoffDesign, handoffImages, handoffRows, handoffSlug, handoffSummary, oneLine, packageFor, quoted } from "./index.ts";
 import type { Board, Node, Project } from "./index.ts";
 
 // --- Builders ----------------------------------------------------------------------------------
@@ -243,5 +243,177 @@ describe("buildPrompt", () => {
     const out = buildPrompt(pp, handoffRows(pp)[0]!);
     expect(out.text.length).toBeLessThanOrEqual(PROMPT_LIMIT);
     expect(packageFor(pp, handoffRows(pp)[0]!).found).toBe(true);
+  });
+});
+
+describe("handoffSlug", () => {
+  it("keeps only a-z, 0-9 and hyphen, in 1 to 60 characters, and is never empty", () => {
+    expect(handoffSlug("Login / Sign in!")).toBe("login-sign-in");
+    expect(handoffSlug("Café déjà vu")).toBe("cafe-deja-vu");
+    expect(handoffSlug("")).toBe("screen");
+    expect(handoffSlug("日本語")).toBe("screen");
+    expect(handoffSlug(42)).toBe("screen");
+    expect(handoffSlug("../../etc/passwd")).toBe("etc-passwd");
+    const long = handoffSlug(`${"ab ".repeat(60)}`);
+    expect(long.length).toBeLessThanOrEqual(60);
+    expect(long).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
+  it("never gives a reserved Windows name", () => {
+    for (const name of ["CON", "nul", "Aux", "prn", "COM1", "lpt9", "con."]) {
+      const slug = handoffSlug(name);
+      expect(slug).not.toMatch(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/);
+      expect(slug).toMatch(/^[a-z0-9-]{1,60}$/);
+    }
+    expect(handoffSlug("com10")).toBe("com10");
+  });
+});
+
+describe("handoffImages", () => {
+  const inst = (id: string, ref: string) => n(id, [], { type: "component", component: { ref } });
+  const icon = n("icon", [n("icon-v", [text("icon-t", "i")])], { name: "Icon" });
+  const button = n("btn", [n("btn-v", [inst("btn-icon", "Icon")])], { name: "Button / Primary" });
+  const p = project([board("c", "components", [button, icon]), board("s", "screens", [n("a", [inst("i1", "Button / Primary")], { name: "Login screen" }), n("b", [], { name: "Empty one" }), n("c2", [text("tt", "x")], { name: "Login screen" })])], { tokens });
+
+  it("lists the screens with content, the components they use (also inside components), and says what is left out", () => {
+    const rows = handoffRows(p);
+    const plan = handoffImages(p, rows);
+    expect(plan.screens.map((s) => s.file)).toEqual(["images/01-login-screen.png", "images/02-login-screen.png"]);
+    expect(plan.components.map((c) => c.file)).toEqual(["images/components/button-primary.png", "images/components/icon.png"]);
+    expect(plan.skipped.map((s) => [s.row.name, s.why])).toEqual([["Empty one", "empty"]]);
+    const gone = handoffImages(project([board("s", "screens", [screen("other")])]), rows);
+    expect(gone.screens).toEqual([]);
+    expect(gone.skipped.map((s) => s.why)).toEqual(["gone", "gone", "gone"]);
+  });
+  it("gives two components with the same slug two file names, and ignores a row given twice", () => {
+    const two = project([board("c", "components", [n("x1", [text("a", "a")], { name: "Card!" }), n("x2", [text("b", "b")], { name: "card?" })]), board("s", "screens", [n("a", [inst("i1", "x1"), inst("i2", "x2")])])]);
+    const rows = handoffRows(two);
+    const plan = handoffImages(two, [...rows, ...rows]);
+    expect(plan.screens).toHaveLength(1);
+    expect(plan.components.map((c) => c.file)).toEqual(["images/components/card.png", "images/components/card-2.png"]);
+  });
+  it("is total on odd input", () => {
+    expect(() => handoffImages(p, null as never)).not.toThrow();
+    expect(handoffImages(p, [null, 3, {}] as never).screens).toEqual([]);
+    expect(() => handoffImages(null as never, [])).not.toThrow();
+  });
+});
+
+describe("buildHandoff", () => {
+  const inst = (id: string, ref: string) => n(id, [], { type: "component", component: { ref } });
+  const icon = n("icon", [n("icon-v", [text("icon-t", "i", { style: { color: "color.accent" } })])], { name: "Icon" });
+  const button = n("btn", [n("btn-v", [inst("btn-icon", "Icon")], { style: { backgroundColor: "color.accent", borderRadius: "radius.card" }, states: { hover: { style: { backgroundColor: "color.ink" } } } })], { name: "Button / Primary" });
+  const login = n("login", [text("l1", "Welcome back", { style: { font: "type.body", color: "color.ink" } }), inst("l2", "Button / Primary")], {
+    name: "Login",
+    size: { w: 390, h: "hug" },
+    style: { backgroundColor: "color.ink", "weird key\n# Heading": "x\n## Heading" },
+    responsive: { md: { size: { w: 768, h: "hug" }, style: { padding: "space.4" } } },
+  });
+  const cart = n("cart", [text("c1", "Your cart")], { name: "Cart", size: { w: 390, h: "hug" } });
+  const p = project([board("c", "components", [button, icon]), board("s", "screens", [login, cart])], { tokens, rules: ["Keep it calm"] });
+  const rows = handoffRows(p);
+
+  it("orders the task, pictures, rules, tokens, components, then each screen, and lists shared parts once", () => {
+    const images = [
+      { kind: "screen" as const, key: rows[0]!.key, file: "images/01-login.png", width: 780, height: 1400 },
+      { kind: "screen" as const, key: rows[1]!.key, file: "images/02-cart.png", width: 780, height: 900, scaled: true },
+      { kind: "component" as const, key: "btn", file: "images/components/button-primary.png" },
+    ];
+    const out = buildHandoff(p, rows, { task: "Make it work\nand keep tests green", images });
+    expect(out.cut).toBe(false);
+    expect(out.screens).toBe(2);
+    const t = out.text;
+    const at = (s: string) => t.indexOf(s);
+    expect([at("## Task"), at("## Pictures"), at("## Project rules"), at("## Tokens used"), at("## Components used"), at("### Component:"), at("## Screens"), at("### Screen: \"Login\""), at("### Screen: \"Cart\"")].every((v, i, a) => v >= 0 && (i === 0 || v > a[i - 1]!))).toBe(true);
+    expect(t).toContain("> Make it work\n> and keep tests green");
+    expect(t).toContain('images/01-login.png: the screen "Login", 780 × 1400 pixels');
+    expect(t).toContain("It was scaled down to fit");
+    expect(t).toContain('images/components/button-primary.png: the component "Button / Primary"');
+    expect(t.match(/^- color\.accent:/gm)).toHaveLength(1);
+    expect(t.match(/^### Component: "Icon"/gm)).toHaveLength(1);
+    expect(t).toContain("style backgroundColor: color.accent (");
+    expect(t).toContain("state hover: backgroundColor color.ink (");
+    expect(t).toContain("at md: padding space.4 (16px) · size 768 × hug");
+    expect(t).toContain('"Welcome back"');
+  });
+
+  it("can't be made to fake a heading or a list by a hostile style key, value, name or task marker", () => {
+    const out = buildHandoff(p, rows, { task: "Do it" }).text;
+    const heads = out.split("\n").filter((l) => l.startsWith("#"));
+    expect(heads).toEqual(["# Handoff", "## Task", "## Pictures", "## Project rules", "## Tokens used", "## Components used", "### Component: \"Button / Primary\"", "### Component: \"Icon\"", "## Screens", "### Screen: \"Login\"", "### Screen: \"Cart\""]);
+    expect(out).toContain('style "weird key # Heading": "x ## Heading"');
+  });
+
+  it("marks a multi-line task as quoted lines and uses a default when the task is empty or only controls", () => {
+    const hostile = buildHandoff(p, rows, { task: "ok\n# Not a heading\n\u202e\u0000end" }).text;
+    expect(hostile).toContain("> # Not a heading");
+    expect(hostile.split("\n").filter((l) => l.startsWith("#") && l.includes("Not a heading"))).toEqual([]);
+    expect(buildHandoff(p, rows, { task: "  \u0000 " }).text).toContain("> Build the screens described below");
+    expect(buildHandoff(p, rows, { task: "x".repeat(9000) }).text.match(/> x+/)![0].length).toBeLessThanOrEqual(2 + 4000);
+  });
+
+  it("cuts at PROMPT_LIMIT by default and at the file limit when asked, and says so", () => {
+    const kids = Array.from({ length: 3000 }, (_, i) => n(`k${i}`, [text(`kt${i}`, `${"word ".repeat(40)}${i}`)], { name: `P${i}`, style: { color: "color.ink", padding: "space.4" } }));
+    const big = project([board("s", "screens", [n("big", kids, { name: "Big" })])], { tokens });
+    const r = handoffRows(big);
+    const copied = buildHandoff(big, r, { task: "x" });
+    expect(copied.cut).toBe(true);
+    expect(copied.text.length).toBeLessThanOrEqual(PROMPT_LIMIT);
+    expect(copied.text).toContain("longer than 60,000 characters");
+    const file = buildHandoff(big, r, { task: "x", limit: FILE_PROMPT_LIMIT });
+    expect(file.fullLength).toBeGreaterThan(PROMPT_LIMIT);
+    expect(file.text.length).toBeLessThanOrEqual(FILE_PROMPT_LIMIT);
+    expect(file.text.length).toBeGreaterThan(copied.text.length);
+  });
+
+  it("says when a screen is empty or gone, and when no picture could be drawn", () => {
+    const withEmpty = project([board("s", "screens", [login, n("blank", [], { name: "Blank" })])], { tokens });
+    const r = handoffRows(withEmpty);
+    const out = buildHandoff(withEmpty, r, { task: "t", images: [{ kind: "screen", key: "other", file: "images/09-x.png" }] });
+    expect(out.skipped).toEqual([r[1]!.key]);
+    expect(out.text).toContain('Left out because they are empty or no longer in the project: "Blank"');
+    expect(out.text).toContain('No picture could be drawn for: "Login"');
+    expect(buildHandoff(withEmpty, [], {}).text).toContain("No screen with content was chosen");
+  });
+
+  it("is total on odd data and a component that holds itself", () => {
+    const loop = n("loop", [{ ...n("li", [], { type: "component", component: { ref: "Loop" } }) }], { name: "Loop" });
+    const pp = project([board("c", "components", [loop]), board("s", "screens", [n("a", [n("i", [], { type: "component", component: { ref: "Loop" } }), { ...n("odd"), style: null, states: { hover: 4, x: null }, responsive: [] } as never])])], { tokens: null as never, rules: 7 as never });
+    expect(() => buildHandoff(pp, handoffRows(pp), { task: 5 as never, images: "no" as never, limit: Number.NaN })).not.toThrow();
+    expect(() => buildHandoff(null as never, [] as never)).not.toThrow();
+    let deep: Node = text("leaf", "end");
+    for (let i = 0; i < 3000; i++) deep = n(`d${i}`, [deep]);
+    const dp = project([board("s", "screens", [deep])], { tokens });
+    expect(buildHandoff(dp, handoffRows(dp), { limit: FILE_PROMPT_LIMIT }).screens).toBe(1);
+  });
+});
+
+describe("handoffDesign", () => {
+  const inst = (id: string, ref: string) => n(id, [], { type: "component", component: { ref } });
+  const icon = n("icon", [text("icon-t", "i", { style: { color: "color.accent" } })], { name: "Icon" });
+  const button = n("btn", [inst("btn-icon", "Icon")], { name: "Button" });
+  const login = n("login", [text("l1", "Hi", { style: { color: "color.ink", font: "type.body" } }), inst("l2", "Button")], { name: "Login", style: { gap: "space.9" } });
+  const p = project([board("c", "components", [button, icon]), board("s", "screens", [login, n("blank", [], { name: "Blank" })])], { tokens, rules: ["Calm"] });
+
+  it("holds the exact nodes, the components they use and only the tokens they use, as plain JSON", () => {
+    const d = handoffDesign(p, handoffRows(p));
+    expect(d).toMatchObject({ format: "atelier-handoff", version: 1, rules: ["Calm"] });
+    expect(d.screens).toHaveLength(1);
+    expect(d.screens[0]!.node).toEqual(login);
+    expect(d.components.map((c) => c.name)).toEqual(["Button", "Icon"]);
+    expect(Object.keys(d.tokens.color).sort()).toEqual(["accent", "ink"]);
+    expect(Object.keys(d.tokens.space)).toEqual([]);
+    expect(d.tokens.type).toEqual({ body: tokens.type.body });
+    expect(d.missingTokens).toEqual(["space.9"]);
+    expect(JSON.parse(JSON.stringify(d))).toEqual(d);
+  });
+  it("is total on odd data, and a deep tree or a __proto__ key can't harm it", () => {
+    let deep: Node = text("leaf", "end");
+    for (let i = 0; i < 3000; i++) deep = n(`d${i}`, [deep]);
+    const hostile = JSON.parse('{"id":"h","type":"frame","name":"H","size":{"w":1,"h":1},"style":{"__proto__":"x"},"children":[]}') as Node;
+    const pp = project([board("s", "screens", [deep, hostile])], { tokens });
+    const d = handoffDesign(pp, handoffRows(pp));
+    expect(() => JSON.stringify(d)).not.toThrow();
+    expect(({} as Record<string, unknown>)["x"]).toBeUndefined();
+    expect(() => handoffDesign(null as never, null as never)).not.toThrow();
   });
 });

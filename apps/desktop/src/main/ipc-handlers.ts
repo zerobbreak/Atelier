@@ -32,6 +32,8 @@ import {
   type ProjectChange,
   type RecentProject,
 } from "../shared/ipc.ts";
+import { handoffLaunchInputSchema, handoffMakeInputSchema, handoffOpenInputSchema } from "../shared/handoff-ipc.ts";
+import type { HandoffService } from "./handoff-service.ts";
 import type { AgentService } from "./agent-service.ts";
 import { guardEditInput } from "./edit-input.ts";
 import { BOARD_NAME_SENTENCE } from "./edit-messages.ts";
@@ -107,6 +109,8 @@ export interface HandlerDeps {
     stopProject(folder: string, reason: string): Promise<void>;
     stopAll(reason: string): Promise<void>;
   };
+  /** Handoff of screens to another agent. Left out, the handoff calls say it isn't available. */
+  handoff?: HandoffService;
   /** Claude artifact links, stored in the project's own atelier.json (no account, no network). */
   artifacts: {
     list(path: string): Promise<ArtifactsList>;
@@ -385,6 +389,41 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
     const path = parseOne(agentStateInputSchema, args);
     await requireOpen(event, path);
     return deps.agent.reset(path);
+  });
+
+  // ---- handoff to another agent ----
+  // The window names a project (which must be open in it), screens by key and its own choices. Everything that touches the
+  // disk or starts a program is decided in main from what main handed out before.
+
+  const handoff = (): HandoffService => {
+    if (deps.handoff === undefined) throw new UserFacingError("Handoff isn't available in this version.");
+    return deps.handoff;
+  };
+
+  handle(CHANNELS.handoffAgents, async (_e, ...args) => {
+    noInputSchema.parse(args);
+    return handoff().agents();
+  });
+
+  handle(CHANNELS.handoffPickCodeFolder, async (event, ...args) => {
+    noInputSchema.parse(args);
+    return handoff().pickCodeFolder(event.sender);
+  });
+
+  handle(CHANNELS.handoffMake, async (event, ...args) => {
+    const input = parseOne(handoffMakeInputSchema, args, "Choose at least one screen first");
+    await requireOpen(event, input.projectPath);
+    return handoff().make(event.sender, input);
+  });
+
+  handle(CHANNELS.handoffLaunch, async (event, ...args) => {
+    const input = parseOne(handoffLaunchInputSchema, args);
+    return handoff().launch(event.sender, input);
+  });
+
+  handle(CHANNELS.handoffOpenFolder, async (event, ...args) => {
+    const input = parseOne(handoffOpenInputSchema, args);
+    return handoff().openFolder(event.sender, input);
   });
 
   handle(CHANNELS.openExternal, async (_e, ...args) => {

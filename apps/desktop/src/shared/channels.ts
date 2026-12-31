@@ -36,6 +36,14 @@ export const CHANNELS = {
   artifactsList: "artifacts:list",
   artifactsAdd: "artifacts:add",
   artifactsRemove: "artifacts:remove",
+  handoffAgents: "handoff:agents",
+  handoffPickCodeFolder: "handoff:pick-code-folder",
+  handoffMake: "handoff:make",
+  handoffLaunch: "handoff:launch",
+  handoffOpenFolder: "handoff:open-folder",
+  // Answered only to the hidden drawing window (see main/handoff-draw.ts), so they are not in INVOKE_CHANNELS.
+  handoffDrawJob: "handoff-draw:job",
+  handoffDrawDone: "handoff-draw:done",
 } as const;
 
 export type Channel = (typeof CHANNELS)[keyof typeof CHANNELS];
@@ -75,4 +83,9 @@ export const INVOKE_CHANNELS: readonly Channel[] = [
   CHANNELS.artifactsList,
   CHANNELS.artifactsAdd,
   CHANNELS.artifactsRemove,
+  CHANNELS.handoffAgents,
+  CHANNELS.handoffPickCodeFolder,
+  CHANNELS.handoffMake,
+  CHANNELS.handoffLaunch,
+  CHANNELS.handoffOpenFolder,
 ];

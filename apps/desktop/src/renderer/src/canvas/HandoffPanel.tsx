@@ -71,6 +71,7 @@ function NotTracked({ why }: { why: string }) {
 
 const button =
   "h-8 cursor-pointer rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink hover:bg-ground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const buttonPrimary = "h-8 cursor-pointer rounded-control border border-transparent bg-accent px-3 text-[13px] font-semibold text-white hover:brightness-95";
 const buttonOff = "h-8 cursor-not-allowed rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-muted opacity-60";
 
 function HandoffPanelView({ data }: NodeProps<HandoffNode>) {
@@ -260,7 +261,7 @@ function HandoffPanelView({ data }: NodeProps<HandoffNode>) {
         ) : (
           <div className="flex gap-3" style={{ marginTop: 12 }}>
             <Tile value={String(pack.prompts)} label="Build prompt" />
-            <Tile value="Not available yet" small label="Screen images" />
+            <Tile value={panel.pictures === null ? "0" : String(panel.pictures.screens + panel.pictures.components)} label="Screen images" />
             <Tile value={String(pack.tokens.length)} label="Tokens used" />
             <Tile value={String(pack.components.length)} label="Component links" />
           </div>
@@ -287,6 +288,17 @@ function HandoffPanelView({ data }: NodeProps<HandoffNode>) {
             className={ready ? button : buttonOff}
           >
             Copy prompt
+          </button>
+          <button
+            type="button"
+            aria-disabled={ready ? undefined : "true"}
+            title={ready ? "Give this screen to another agent, with pictures and every detail" : offWhy}
+            onClick={() => {
+              if (ready) panel.onHandoff();
+            }}
+            className={ready ? buttonPrimary : buttonOff}
+          >
+            Hand off…
           </button>
           <span role="status" className="min-w-0 truncate text-[12px] font-medium" style={{ color: GREEN }}>
             {note ?? ""}

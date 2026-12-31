@@ -21,6 +21,10 @@ export type HandoffCanvas = {
   note: string | null;
   onPreview: () => void;
   onCopy: () => void;
+  /** Opens the Hand off window for the selected row. */
+  onHandoff: () => void;
+  /** What a package of the selected row will hold: screen pictures and component pictures. Null with no row. */
+  pictures: { screens: number; components: number } | null;
   /** Asks the table to bring a row into view. It changes with every ask, so asking for the same row again works. */
   reveal: { key: string; n: number } | null;
 };

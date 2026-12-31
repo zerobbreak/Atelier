@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { CHANNELS } from "../shared/channels.ts";
+import type { AtelierDrawApi } from "../shared/handoff-ipc.ts";
 import type { AgentChange, AtelierApi, ProjectChange } from "../shared/ipc.ts";
 
 // Events come from main, but check the shape anyway: the page only ever sees a well-formed change.
@@ -99,7 +100,24 @@ const api: AtelierApi = {
     add: (input) => ipcRenderer.invoke(CHANNELS.artifactsAdd, input),
     remove: (input) => ipcRenderer.invoke(CHANNELS.artifactsRemove, input),
   },
+  handoff: {
+    agents: () => ipcRenderer.invoke(CHANNELS.handoffAgents),
+    pickCodeFolder: () => ipcRenderer.invoke(CHANNELS.handoffPickCodeFolder),
+    make: (input) => ipcRenderer.invoke(CHANNELS.handoffMake, input),
+    launch: (input) => ipcRenderer.invoke(CHANNELS.handoffLaunch, input),
+    openFolder: (input) => ipcRenderer.invoke(CHANNELS.handoffOpenFolder, input),
+  },
   openExternal: (url) => ipcRenderer.invoke(CHANNELS.openExternal, url),
 };
 
 contextBridge.exposeInMainWorld("atelier", api);
+
+// Only the hidden drawing window (the page opened with #draw) is given these two. Main answers them to that window alone,
+// by the webContents it made, so this check is only so that the app's own page doesn't carry them around.
+if ((globalThis as { location?: { hash?: string } }).location?.hash === "#draw") {
+  const draw: AtelierDrawApi = {
+    job: () => ipcRenderer.invoke(CHANNELS.handoffDrawJob),
+    done: (result) => ipcRenderer.invoke(CHANNELS.handoffDrawDone, result),
+  };
+  contextBridge.exposeInMainWorld("atelierDraw", draw);
+}

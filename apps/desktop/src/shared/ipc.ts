@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BOARD_LIMITS, BoardKind, BoardLink, ProjectName, type Board, type BoardOperation, type Project } from "@atelier/schema";
 import type { RunProgress } from "./progress.ts";
+import type { HandoffApi } from "./handoff-ipc.ts";
 import { MODEL_IDS, type ModelId } from "./models.ts";
 
 export type AuthStatus =
@@ -191,6 +192,8 @@ export interface AtelierApi {
     add(input: { projectPath: string; url: string; title?: string }): Promise<LinkedArtifact>; // rejects with a UserFacingError message
     remove(input: { projectPath: string; artifactId: string }): Promise<void>; // rejects with a UserFacingError message
   };
+  /** Hand a screen to another agent: pictures, details and a prompt in a package folder, optionally opened in an agent. */
+  handoff: HandoffApi;
   openExternal(url: string): Promise<void>; // https only, validated in main
 }
 

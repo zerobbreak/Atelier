@@ -76,12 +76,13 @@ function OffControl({ label, why, kind }: { label: string; why: string; kind: "f
   );
 }
 
-function Counts({ pack }: { pack: HandoffPackage }) {
+function Counts({ pack, pictures }: { pack: HandoffPackage; pictures: { screens: number; components: number } | null }) {
+  const n = pictures === null ? 0 : pictures.screens + pictures.components;
   return (
     <dl className="m-0">
       <Field label="Build prompt">{pack.prompts}</Field>
-      <Field label="Screen images" title="Atelier can't draw a screen to an image file yet.">
-        <span className="text-ink-muted">Not available yet</span>
+      <Field label="Screen images" title={pictures === null ? undefined : `${pictures.screens} of the screen and ${pictures.components} of the components it uses, as PNG files`}>
+        {n}
       </Field>
       <Field label="Tokens used">{pack.tokens.length}</Field>
       <Field label="Component links">{pack.components.length}</Field>
@@ -97,6 +98,8 @@ export function HandoffInspector({
   note,
   onPreview,
   onCopy,
+  onHandoff,
+  pictures,
   onOpenScreen,
   activity,
   agentBroken,
@@ -113,6 +116,10 @@ export function HandoffInspector({
   note: string | null;
   onPreview: () => void;
   onCopy: () => void;
+  /** Opens the Hand off window. */
+  onHandoff: () => void;
+  /** What a package of this screen holds; null with no screen. */
+  pictures: { screens: number; components: number } | null;
   onOpenScreen: () => void;
   /** The B9 activity lines for the screen; null with no screen chosen. */
   activity: readonly RecentItem[] | null;
@@ -130,13 +137,13 @@ export function HandoffInspector({
 
   const copyBox = (
     <div className="flex flex-col gap-1.5">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           aria-disabled={live ? undefined : "true"}
           title={live ? "Show the build prompt in a window you can read and select" : "Choose a screen first"}
           onClick={() => live && onPreview()}
-          className={`h-8 rounded-control border border-line bg-surface px-3 text-[13px] font-medium ${live ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed text-ink-muted opacity-70"}`}
+          className={`h-8 flex-1 whitespace-nowrap rounded-control border border-line bg-surface px-3 text-[13px] font-medium ${live ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed text-ink-muted opacity-70"}`}
         >
           Preview prompt
         </button>
@@ -145,9 +152,18 @@ export function HandoffInspector({
           aria-disabled={live ? undefined : "true"}
           title={live ? "Copy the build prompt to the clipboard" : "Choose a screen first"}
           onClick={() => live && onCopy()}
-          className={`h-8 rounded-control border border-line bg-surface px-3 text-[13px] font-medium ${live ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed text-ink-muted opacity-70"}`}
+          className={`h-8 flex-1 whitespace-nowrap rounded-control border border-line bg-surface px-3 text-[13px] font-medium ${live ? "cursor-pointer hover:bg-ground" : "cursor-not-allowed text-ink-muted opacity-70"}`}
         >
           Copy prompt
+        </button>
+        <button
+          type="button"
+          aria-disabled={live ? undefined : "true"}
+          title={live ? "Give this screen to another agent, with pictures and every detail" : "Choose a screen first"}
+          onClick={() => live && onHandoff()}
+          className={`h-8 w-full whitespace-nowrap rounded-control border border-transparent px-3 text-[13px] font-semibold ${live ? "cursor-pointer bg-accent text-white hover:brightness-95" : "cursor-not-allowed border-line bg-surface font-medium text-ink-muted opacity-70"}`}
+        >
+          Hand off…
         </button>
       </div>
       <p role="status" className={`min-h-4 text-[12px] leading-4 ${note === COPIED ? "font-medium" : "text-ink-muted"}`} style={note === COPIED ? { color: GREEN } : undefined}>
@@ -236,7 +252,7 @@ export function HandoffInspector({
     ) : (
       <div>
         <Section title={`Export package · ${plain(row.name, 60)}`}>
-          <Counts pack={pack} />
+          <Counts pack={pack} pictures={pictures} />
           <div className="mt-2">{copyBox}</div>
         </Section>
         <Section title="Tokens used">

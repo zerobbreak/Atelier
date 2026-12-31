@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
+import { drawWindowOptions, isAppUrl, isTrustedSender, resolveAppLocation, windowOptions } from "./window.ts";
 
 describe("windowOptions", () => {
   const opts = windowOptions("/preload.js");
@@ -61,5 +61,19 @@ describe("isTrustedSender", () => {
     const evil = { url: "file:///C:/evil.html" };
     expect(isTrustedSender({ sender: { mainFrame: evil }, senderFrame: evil }, packaged)).toBe(false);
     expect(isTrustedSender({ sender: { mainFrame: main }, senderFrame: null }, packaged)).toBe(false);
+  });
+});
+
+describe("drawWindowOptions", () => {
+  const app = windowOptions("/preload.js");
+  const draw = drawWindowOptions("/preload.js");
+
+  it("uses the app window's own webPreferences (sandbox, context isolation, no node, the same preload) and only adds offscreen drawing", () => {
+    expect(draw.webPreferences).toEqual({ ...app.webPreferences, offscreen: true });
+    expect(draw.webPreferences).toMatchObject({ preload: "/preload.js", contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true });
+  });
+
+  it("is never shown and stays out of the taskbar", () => {
+    expect(draw).toMatchObject({ show: false, skipTaskbar: true });
   });
 });

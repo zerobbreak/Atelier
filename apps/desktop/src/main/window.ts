@@ -20,6 +20,16 @@ export function windowOptions(preloadPath: string): BrowserWindowConstructorOpti
   };
 }
 
+/**
+ * Options of the hidden window that draws pictures: the app window's own, so `webPreferences` (sandbox, context isolation,
+ * no node, the same preload) are the same, with only the size, the taskbar and `offscreen` changed. It is never shown.
+ * Offscreen is needed: a plain hidden window makes a frame about once a second or not at all, and a capture waits for one.
+ */
+export function drawWindowOptions(preloadPath: string): BrowserWindowConstructorOptions {
+  const base = windowOptions(preloadPath);
+  return { ...base, width: 1280, height: 800, minWidth: 0, minHeight: 0, show: false, skipTaskbar: true, webPreferences: { ...base.webPreferences, offscreen: true } };
+}
+
 export interface AppLocation {
   /** Dev server URL; only ever set when the app is not packaged. */
   devServerUrl: string | undefined;
