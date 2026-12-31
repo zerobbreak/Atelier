@@ -1267,7 +1267,8 @@ export function Workspace({
   useWorkspaceKeys({
     tool: chooseTool,
     toggleLayers: () => dispatch({ type: "toggle-layers" }),
-    toggleInspector: () => dispatch({ type: "toggle-inspector" }),
+    // The Requests panel covers the inspector: the first press closes what is on screen.
+    toggleInspector: () => (state.requestsOpen ? panelUi.close() : dispatch({ type: "toggle-inspector" })),
     focusPane: (pane) => {
       if (pane === 1 && !split) return;
       dispatch({ type: "focus-pane", pane });
@@ -1302,7 +1303,7 @@ export function Workspace({
         select(model.board.id, parent);
         return true;
       }
-      if (state.layersCollapsed && state.inspectorCollapsed) {
+      if (state.layersCollapsed && state.inspectorCollapsed && !state.requestsOpen) {
         dispatch({ type: "show-panels" });
         return true;
       }
@@ -1403,7 +1404,8 @@ export function Workspace({
 
   const focusBoard = (focusedModel ?? model0)!.board;
   const located = focusedModel?.located ?? null;
-  const both = state.layersCollapsed && state.inspectorCollapsed;
+  // Both sides hidden. An open Requests panel stands where the inspector would, so that isn't focus mode.
+  const both = state.layersCollapsed && state.inspectorCollapsed && !state.requestsOpen;
   const context =
     split && board1
       ? `${boardTitle(board0)} + ${boardTitle(board1)} · Split view`

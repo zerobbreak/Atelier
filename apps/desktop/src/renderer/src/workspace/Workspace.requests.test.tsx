@@ -196,6 +196,22 @@ describe("opening and closing", () => {
   });
 });
 
+describe("hiding the panels while it is open", () => {
+  it("isn't focus mode, and the inspector's key closes the panel instead of hiding something behind it", async () => {
+    mount({ open: true });
+    await flush();
+    const key = (shiftKey: boolean) => fireEvent.keyDown(document.body, { key: "\\", code: "Backslash", ctrlKey: true, shiftKey });
+    key(false); // the layers
+    expect(panel()).toBeInTheDocument();
+    expect(screen.queryByText(/Focus mode/)).not.toBeInTheDocument();
+    key(true); // the panel goes, the inspector it covered is back
+    expect(screen.queryByRole("complementary", { name: "Requests" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Focus mode/)).not.toBeInTheDocument();
+    key(true); // now the inspector: both sides are hidden
+    expect(screen.getByText(/Focus mode/)).toBeInTheDocument();
+  });
+});
+
 describe("what the list says", () => {
   it("says what it is for when there is nothing", () => {
     mount({ open: true });
@@ -231,6 +247,10 @@ describe("what the list says", () => {
     expect(api.agent.cancelRequest).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, id: "r1" });
     await push(api, { requests: [req("r1", { status: "working", running: true, progress: progress("suggesting", { boardId: "b1", nodeId: "home", title: "Bolder" }) })] });
     expect(inPanel().getByTestId("panel-run-step")).toHaveTextContent("Writing a suggestion: Bolder");
+    // Done, while Claude is still closing down: nothing left to follow or stop.
+    await push(api, { requests: [req("r1", { status: "done", running: true, progress: progress("suggesting", { boardId: "b1", nodeId: "home", title: "Bolder" }) })] });
+    expect(inPanel().queryByTestId("panel-run-step")).not.toBeInTheDocument();
+    expect(inPanel().queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 
   it("shows the states a request goes through: stopped, done and cancelled", async () => {

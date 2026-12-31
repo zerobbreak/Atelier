@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "@atelier/schema";
 import type { AgentRequestInfo, AgentSuggestionInfo } from "../../../shared/ipc.ts";
+import { isOpen } from "./agentView.ts";
 import { describeStep, placeOf as runPlaceOf } from "./runView.ts";
 
 // Lets the person watch a run that Atelier started: what Claude is doing is told in the request's row, the part it
@@ -81,7 +82,8 @@ export function useFollowRun({ requests, pending, project, isVisible, reveal, go
 
   const runInfo = useCallback(
     (r: AgentRequestInfo): RunInfo | null => {
-      if (r.running !== true || r.progress === undefined) return null;
+      // Claude can still be closing down after it marked the request done: there is no step left to show then.
+      if (r.running !== true || r.progress === undefined || !isOpen(r)) return null;
       const at = runPlaceOf(r.progress, project);
       return { text: describeStep(r.progress, project), startedAt: r.progress.startedAt, show: at === null ? null : () => goTo(at.boardId, at.nodeId) };
     },

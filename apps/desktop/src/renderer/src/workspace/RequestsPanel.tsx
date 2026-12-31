@@ -220,8 +220,8 @@ function RequestGroup({
   const when = timeAgo(r.createdAt, now);
   const updated = timeAgo(r.updatedAt, now);
   const by = r.by !== undefined && r.by.trim() !== "" ? plain(r.by, 60) : undefined;
-  const running = r.running === true;
   const open = isOpen(r);
+  const running = open && r.running === true;
   return (
     <li className="flex flex-col gap-2" data-status={r.status} data-testid="panel-request">
       <div className="flex flex-col items-end gap-1">
