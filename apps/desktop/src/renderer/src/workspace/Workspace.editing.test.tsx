@@ -410,6 +410,22 @@ describe("keys", () => {
     // The other artboard had no saved place either: saving one must not make it jump, so it is kept where it was drawn.
     expect(board().layout?.home).toBeDefined();
   });
+
+  it("arrow keys on the model picker change the model and never move the selected artboard", async () => {
+    localStorage.clear();
+    const { api } = mount();
+    select("about");
+    const group = screen.getByRole("radiogroup", { name: "Model for this request" });
+    const chosen = within(group).getByRole("radio", { checked: true });
+    chosen.focus();
+    key({ key: "ArrowRight" }, chosen);
+    key({ key: "ArrowRight", shiftKey: true }, document.activeElement as Element);
+    expect(within(group).getByRole("radio", { checked: true })).not.toBe(chosen);
+    // A moved artboard is saved after a short pause: wait longer than that.
+    await new Promise((done) => setTimeout(done, 1500));
+    expect(api.edit).not.toHaveBeenCalled();
+    localStorage.clear();
+  });
 });
 
 describe("new boards", () => {

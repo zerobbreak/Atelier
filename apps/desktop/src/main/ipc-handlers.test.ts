@@ -6,6 +6,7 @@ import { UserFacingError } from "./projects.ts";
 import { registerHandlers, type HandlerDeps, type IpcEventLike, type NavigationDetailsLike } from "./ipc-handlers.ts";
 import type { AgentSelectionInput, AgentState, EditResult, ProjectChange, ProjectEditInput } from "../shared/ipc.ts";
 import type { Board } from "@atelier/schema";
+import type { ModelId } from "../shared/models.ts";
 import type { ProjectSessions } from "./project-session.ts";
 import type { ProjectWatcher } from "./project-watcher.ts";
 
@@ -128,6 +129,7 @@ function setup() {
       state: vi.fn(async (_p: string) => okAgent),
       ask: vi.fn(async (_i: { projectPath: string; boardId: string; nodeId: string | null; text: string }) => okAgent),
       cancelRequest: vi.fn(async (_i: { projectPath: string; id: string }) => okAgent),
+      run: vi.fn(async (_i: { projectPath: string; id: string; model?: ModelId | undefined }) => okAgent),
       preview: vi.fn(async (_i: { projectPath: string; id: string }) => ({ board: fakeBoard })),
       accept: vi.fn(async (_i: { projectPath: string; id: string }) => ({ result: editResult, agent: okAgent })),
       dismiss: vi.fn(async (_i: { projectPath: string; id: string }) => okAgent),
@@ -138,6 +140,11 @@ function setup() {
       shutdown: vi.fn(async () => undefined),
       clearAllSelectionsSync: vi.fn(),
       settled: vi.fn(async () => undefined),
+    },
+    runner: {
+      subscribe: vi.fn((_cb: (folder: string) => void) => () => undefined),
+      stopProject: vi.fn(async (_folder: string, _reason: string) => undefined),
+      stopAll: vi.fn(async (_reason: string) => undefined),
     },
     artifacts: {
       list: vi.fn(async (_p: string) => ({ state: "ok" as const, items: [] })),
@@ -686,6 +693,7 @@ describe("registerHandlers", () => {
         [CHANNELS.agentState, here],
         [CHANNELS.agentAsk, { projectPath: here, boardId: "b", nodeId: null, text: "Hi" }],
         [CHANNELS.agentCancelRequest, { projectPath: here, id: "r" }],
+        [CHANNELS.agentRun, { projectPath: here, id: "r", model: "haiku" }],
         [CHANNELS.agentPreview, { projectPath: here, id: "s" }],
         [CHANNELS.agentAccept, { projectPath: here, id: "s" }],
         [CHANNELS.agentDismiss, { projectPath: here, id: "s" }],
@@ -698,6 +706,17 @@ describe("registerHandlers", () => {
       for (const [channel, input] of attempts) await call(channel, input);
       await expect(call(CHANNELS.agentState, "/somewhere/else")).rejects.toThrow(/isn't open in this window/);
       expect(deps.agent.state).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops what Atelier is running for a project when the window moves to another project, and when the person signs out", async () => {
+      const { call, deps } = setup();
+      await call(CHANNELS.projectsOpen, "/p/a");
+      expect(deps.runner.stopProject).not.toHaveBeenCalled();
+      deps.openProject.mockResolvedValueOnce({ project: fakeProject, path: "/real/b" });
+      await call(CHANNELS.projectsOpen, "/p/b");
+      await vi.waitFor(() => expect(deps.runner.stopProject).toHaveBeenCalledWith(expect.stringMatching(/real.a$/), expect.stringMatching(/project was closed/)));
+      await call(CHANNELS.accountSignOut);
+      expect(deps.runner.stopAll).toHaveBeenCalledWith(expect.stringMatching(/signed out/));
     });
 
     it("does not let another window use a project this one opened", async () => {
@@ -720,6 +739,10 @@ describe("registerHandlers", () => {
       await call(CHANNELS.projectsOpen, "/p/a");
       await call(CHANNELS.agentAsk, { projectPath: here, boardId: "screens", nodeId: "title", text: "Friendlier" });
       expect(deps.agent.ask).toHaveBeenCalledWith({ projectPath: here, boardId: "screens", nodeId: "title", text: "Friendlier" });
+      await call(CHANNELS.agentAsk, { projectPath: here, boardId: "screens", nodeId: null, text: "Smaller", model: "haiku" });
+      expect(deps.agent.ask).toHaveBeenLastCalledWith({ projectPath: here, boardId: "screens", nodeId: null, text: "Smaller", model: "haiku" });
+      await call(CHANNELS.agentRun, { projectPath: here, id: "r1", model: "opus" });
+      expect(deps.agent.run).toHaveBeenCalledWith({ projectPath: here, id: "r1", model: "opus" });
       await expect(call(CHANNELS.agentAccept, { projectPath: here, id: "s1" })).resolves.toEqual({ result: editResult, agent: okAgent });
       await expect(call(CHANNELS.agentPreview, { projectPath: here, id: "s1" })).resolves.toEqual({ board: fakeBoard });
       await call(CHANNELS.agentCancelRequest, { projectPath: here, id: "r1" });
@@ -742,6 +765,12 @@ describe("registerHandlers", () => {
         [CHANNELS.agentAsk, [{ projectPath: "relative", boardId: "b", nodeId: null, text: "Hi" }]],
         [CHANNELS.agentAsk, [{ projectPath: "\\\\host\\share", boardId: "b", nodeId: null, text: "Hi" }]],
         [CHANNELS.agentAsk, []],
+        // only the three known aliases may reach a command line
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: null, text: "Hi", model: "claude-opus-5-6" }]],
+        [CHANNELS.agentAsk, [{ projectPath: here, boardId: "b", nodeId: null, text: "Hi", model: "haiku --dangerously-skip-permissions" }]],
+        [CHANNELS.agentRun, [{ projectPath: here, id: "r", model: "gpt" }]],
+        [CHANNELS.agentRun, [{ projectPath: here, id: "" }]],
+        [CHANNELS.agentRun, [{ projectPath: here, id: "r", extra: 1 }]],
         [CHANNELS.agentAccept, [{ projectPath: here }]],
         [CHANNELS.agentAccept, [{ projectPath: here, id: "" }]],
         [CHANNELS.agentAccept, [{ projectPath: here, id: "s", steps: [] }]],

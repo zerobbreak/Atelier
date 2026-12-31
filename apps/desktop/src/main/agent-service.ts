@@ -1,3 +1,4 @@
+import type { RunProgress } from "../shared/progress.ts";
 import { randomUUID } from "node:crypto";
 import {
   applySteps,
@@ -29,6 +30,7 @@ import {
 } from "@atelier/project-store";
 import type { AgentSelectionInput, AgentState, EditResult } from "../shared/ipc.ts";
 import { AGENT_REQUEST_TEXT_MAX } from "../shared/ipc.ts";
+import { DEFAULT_MODEL, isModelId, type ModelId } from "../shared/models.ts";
 import { buildAgentState } from "./agent-state.ts";
 import { NothingChanged, plain, type ActivityHooks, type ProjectSessions, type SessionScope } from "./project-session.ts";
 import { createSelectionWriter, type SelectionWriter } from "./selection-writer.ts";
@@ -40,13 +42,15 @@ import { createSelectionWriter, type SelectionWriter } from "./selection-writer.
 
 export interface AgentService {
   state(projectPath: string): Promise<AgentState>;
-  ask(input: { projectPath: string; boardId: string; nodeId: string | null; text: string }): Promise<AgentState>;
+  ask(input: { projectPath: string; boardId: string; nodeId: string | null; text: string; model?: ModelId | undefined }): Promise<AgentState>;
   cancelRequest(input: { projectPath: string; id: string }): Promise<AgentState>;
   preview(input: { projectPath: string; id: string }): Promise<{ board: Board }>;
   accept(input: { projectPath: string; id: string }): Promise<{ result: EditResult; agent: AgentState }>;
   dismiss(input: { projectPath: string; id: string }): Promise<AgentState>;
   revert(input: { projectPath: string; id: string }): Promise<{ result: EditResult; agent: AgentState }>;
   reset(projectPath: string): Promise<AgentState>;
+  /** Runs (or retries) a queued request with Claude. Rejects with a plain message when it can't start. */
+  run(input: { projectPath: string; id: string; model?: ModelId | undefined }): Promise<AgentState>;
   /** Debounced; `boardId: null` clears at once. */
   setSelection(input: AgentSelectionInput): Promise<void>;
   clearSelection(projectPath: string): Promise<void>;
@@ -65,6 +69,20 @@ export interface AgentOptions {
   selectionDebounceMs?: number;
   /** Tests only: replaces the selection file writer. */
   selection?: SelectionWriter;
+  /**
+   * What runs a request with Claude. Left out, requests only wait for the person's own Claude Code (the old way).
+   * Only `ask` and `run` start anything, and both are the person pressing a button: nothing starts because of what a file says.
+   */
+  runner?: ServiceRunner;
+}
+
+/** The part of the runner the service needs. */
+export interface ServiceRunner {
+  start(input: { folder: string; id: string; model?: ModelId | undefined }): Promise<void>;
+  cancel(folder: string, id: string): void;
+  runningIds(folder: string): ReadonlySet<string>;
+  /** What Claude is doing for each request it is running here. Optional: a runner that doesn't say shows no step. */
+  progressOf?(folder: string): ReadonlyMap<string, RunProgress>;
 }
 
 /** What the session hands the agent file about edits. Both never throw and never take the project's lock. */
@@ -95,6 +113,8 @@ const SIDECAR_WARNING = "The change was made, but Atelier couldn't update the su
 
 export function createAgentService(options: AgentOptions): AgentService {
   const { sessions } = options;
+  /** The state the window gets, with which requests Atelier itself is running. */
+  const build = (folder: string, project?: Project | null): Promise<AgentState> => buildAgentState(folder, project, options.runner?.runningIds(folder), options.runner?.progressOf?.(folder));
   const agentOptions = options.lockTimeoutMs === undefined ? {} : { lockTimeoutMs: options.lockTimeoutMs };
 
   const selection =
@@ -221,7 +241,7 @@ export function createAgentService(options: AgentOptions): AgentService {
         // The project is saved and that is what counts. The suggestion stays pending; accepting it again only marks it.
         warnings.push({ nodeId: suggestion.nodeId, message: SIDECAR_WARNING });
       }
-      return { result: scope.result(snap, seq, { warnings }), agent: await buildAgentState(scope.folder, snap.project) };
+      return { result: scope.result(snap, seq, { warnings }), agent: await build(scope.folder, snap.project) };
     });
   }
 
@@ -258,12 +278,12 @@ export function createAgentService(options: AgentOptions): AgentService {
       } catch {
         warnings.push({ nodeId: line.nodeIds[0] ?? "", message: SIDECAR_WARNING });
       }
-      return { result: scope.result(applied.snap, seq, { warnings }), agent: await buildAgentState(scope.folder, applied.snap.project) };
+      return { result: scope.result(applied.snap, seq, { warnings }), agent: await build(scope.folder, applied.snap.project) };
     });
   }
 
   return {
-    state: (projectPath) => run(projectPath, (scope) => buildAgentState(scope.folder)),
+    state: (projectPath) => run(projectPath, (scope) => build(scope.folder)),
 
     ask: (input) =>
       run(input.projectPath, async (scope) => {
@@ -284,9 +304,14 @@ export function createAgentService(options: AgentOptions): AgentService {
           selection: found ? { nodeId: found.node.id, name: clipText(cleanText(found.node.name), 200) } : null,
           text,
           status: "queued" as const,
+          // With a runner the request records which model it runs with; without one nothing runs it, so it names none.
+          ...(options.runner ? { model: isModelId(input.model) ? input.model : DEFAULT_MODEL } : {}),
         };
         await edit(scope.folder, (data) => ({ ...data, requests: [...data.requests, request] }));
-        return buildAgentState(scope.folder, project);
+        // The person pressed Send, so it starts now. A refusal (Claude Code missing, say) has already been written on the
+        // request as a note with a Run button, so there is nothing more to say here.
+        if (options.runner) void options.runner.start({ folder: scope.folder, id: request.id, model: request.model }).catch(() => undefined);
+        return build(scope.folder, project);
       }),
 
     cancelRequest: ({ projectPath, id }) =>
@@ -299,8 +324,16 @@ export function createAgentService(options: AgentOptions): AgentService {
           request.updatedAt = isoNow();
           return data;
         });
-        return buildAgentState(scope.folder);
+        options.runner?.cancel(scope.folder, id); // stops Claude if it is running this one
+        return build(scope.folder);
       }),
+
+    run: async ({ projectPath, id, model }) => {
+      const runner = options.runner;
+      if (!runner) throw new UserFacingError("Running requests from Atelier isn't available right now.");
+      await runner.start({ folder: await canonical(projectPath), id, model });
+      return run(projectPath, (scope) => build(scope.folder));
+    },
 
     preview: ({ projectPath, id }) =>
       run(projectPath, async (scope) => {
@@ -331,7 +364,7 @@ export function createAgentService(options: AgentOptions): AgentService {
           current.decidedAt = isoNow();
           return data;
         });
-        return buildAgentState(scope.folder);
+        return build(scope.folder);
       }),
 
     revert: ({ projectPath, id }) => revert(projectPath, id),
@@ -339,7 +372,7 @@ export function createAgentService(options: AgentOptions): AgentService {
     reset: (projectPath) =>
       run(projectPath, async (scope) => {
         await resetAgentFile(scope.folder, agentOptions).catch((e: unknown) => plain(e));
-        return buildAgentState(scope.folder);
+        return build(scope.folder);
       }),
 
     setSelection: async (input) => {

@@ -26,8 +26,8 @@ In Atelier each project has one **project brain** (brand, audience, rules, token
 ## What you get
 
 - **One context for everything.** Set the brand and rules once. Claude Code reads them before it changes a board.
-- **Your Claude, your subscription.** Atelier has no API keys and calls no model itself. It works with the Claude Code you are already signed in to.
-- **You decide.** Type a request in Atelier and run one command in Claude Code. Its suggestions wait on the canvas until you accept or dismiss them.
+- **Your Claude, your subscription.** Atelier has no API keys and calls no model itself. It starts the Claude Code you are already signed in to, and you pick the model per request (Haiku, Sonnet or Opus) so a small change doesn't spend a big model's share of your plan.
+- **You decide.** Type a request in Atelier and send it. Claude's suggestions wait on the canvas until you accept or dismiss them. (You can also run the `handle_requests` command in your own Claude Code.)
 - **Watch it happen.** The open canvas follows the project file, so changes appear as Claude Code makes them.
 - **Tokens, not guesses.** Colours, spacing, radius and type come from named tokens, in light and dark.
 - **Files you own.** A project is a folder on your computer, and the design lives in `atelier.json`. Read it, diff it, commit it.
@@ -76,7 +76,11 @@ Then ask it something like *"Read the project brain, then create a Help board wi
 
 Changes made this way are saved straight away. Atelier lists them under Recent edits, where you can revert most of them; a new board or a very large change can't be reverted there, so commit or copy `atelier.json` before a big job.
 
-To ask from inside Atelier instead, type a request in the prompt bar under the canvas, then run the `handle_requests` command in Claude Code. Its answers come back as suggestions to accept or dismiss. The [connection guide](docs/connect-claude-code.md) explains each step and what to do when it fails.
+To ask from inside Atelier instead, pick a model and type a request in the prompt bar under the canvas. Atelier runs it with your signed-in Claude Code, and the answers come back as suggestions to accept or dismiss. (`handle_requests` in Claude Code still works.) The [connection guide](docs/connect-claude-code.md) explains each step and what to do when it fails.
+
+### Hand a screen to another agent
+
+On a Handoff board, pick a screen and choose **Hand off…**. Atelier writes a folder, `handoff/<screen>/`, in your project with a prompt (`PROMPT.md`), pictures of the screen and its components, and the exact design as `design.json`. It can then open Claude Code or Codex in a terminal in your code folder, pointed at that prompt. Your own approval settings apply there. For any other agent, make only the folder and give it the prompt.
 
 ## Where it stands
 
@@ -89,7 +93,9 @@ To ask from inside Atelier instead, type a request in the prompt bar under the c
 | Claude Code: list, read, create and change boards | Works |
 | Asking Claude from inside the app, then accepting, dismissing or reverting | Works |
 | Components, research and flow boards with their own views | Works |
-| Handoff view, board graph and requests panel | In progress |
+| Board graph, with links between boards | Works |
+| Handoff view, and handing a screen to Claude Code or Codex with a prompt, pictures and design details | Works on Windows; elsewhere it makes the folder and a command to copy |
+| Requests panel | In progress |
 | Code export, checked against the design | Planned |
 | Skills and a team of agents (UX, copy, accessibility, QA) | Planned |
 | Installers | Planned |

@@ -77,6 +77,7 @@ const api: AtelierApi = {
     },
     ask: (input) => ipcRenderer.invoke(CHANNELS.agentAsk, input),
     cancelRequest: (input) => ipcRenderer.invoke(CHANNELS.agentCancelRequest, input),
+    run: (input) => ipcRenderer.invoke(CHANNELS.agentRun, input),
     preview: (input) => ipcRenderer.invoke(CHANNELS.agentPreview, input),
     accept: (input) => ipcRenderer.invoke(CHANNELS.agentAccept, input),
     dismiss: (input) => ipcRenderer.invoke(CHANNELS.agentDismiss, input),

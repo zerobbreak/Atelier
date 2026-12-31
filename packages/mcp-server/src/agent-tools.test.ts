@@ -62,6 +62,14 @@ describe("list_requests", () => {
     expect(all["requests"][3]).toMatchObject({ status: "done", note: "Did it" });
   });
 
+  it("shows the model the person chose, and leaves it out when none was chosen", async () => {
+    const folder = project();
+    await plant(folder, { requests: [request({ id: "m", model: "haiku" }), request({ id: "n", createdAt: "2026-12-02T00:00:00.000Z" })] });
+    const out = body(await listRequests(folder));
+    expect(out["requests"][0]).toMatchObject({ id: "m", model: "haiku" });
+    expect(out["requests"][1]).not.toHaveProperty("model");
+  });
+
   it("adds at most 20 finished requests, the most recent ones", async () => {
     const folder = project();
     const finished = Array.from({ length: 30 }, (_, i) =>

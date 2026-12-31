@@ -6,7 +6,7 @@ This guide is for someone who has never used MCP. You do not need to know what i
 
 Atelier has a small helper program, an MCP server, that lets your own Claude Code read and change the boards in one Atelier project. It also lets you ask for changes from inside Atelier: you type a request in the prompt bar, Claude Code reads it and suggests changes, and you accept or dismiss each one. When Claude Code changes a board, the open canvas in Atelier follows along.
 
-Atelier never starts Claude Code and never calls a model itself. Everything below runs in your own Claude Code, with your own sign-in.
+Atelier never calls a model itself and holds no API key. Requests you type in the prompt bar are run by your own signed-in `claude`, started by Atelier, with the model you pick there (step 7). You can also run them by hand in your own Claude Code. Either way it is your own sign-in and your own plan.
 
 You need:
 
@@ -123,15 +123,26 @@ What this means:
 This is the main way to work. You stay in Atelier; Claude Code does the thinking in your own session.
 
 1. In Atelier, open a board and select a part, or leave nothing selected for a request about the whole board.
-2. Type what you want in the prompt bar and send it. It joins the queue as a request. You can cancel it while it waits.
-3. In Claude Code, in the folder where you added the connection, run the command `handle_requests` (see below). Claude Code reads the project's brain and your queued requests, then for each one marks it working, reads the part, posts one or more suggestions, and marks it done with a short note. It tells you in chat what it suggested, and stops when no queued request is left.
+2. Pick a model next to the Send button (Haiku is cheapest, Sonnet is the default, Opus uses the most of your plan), type what you want in the prompt bar and send it. It joins the queue as a request, and Atelier starts Claude on it straight away. See "Runs from Atelier" below. You can cancel it while it waits or runs.
+3. To run requests by hand instead, in Claude Code, in the folder where you added the connection, run the command `handle_requests` (see below). Claude Code reads the project's brain and your queued requests, then for each one marks it working, reads the part, posts one or more suggestions, and marks it done with a short note. It tells you in chat what it suggested, and stops when no queued request is left.
 4. Back in Atelier, a suggestion for the part you have selected shows up as a card next to it. Suggestions for other parts show as a small marker on the canvas and as a row in the **Suggested** tab on the right; one about the whole board is only in that tab. Look at it (**Compare** shows the result without saving), then **Accept** to apply it or **Dismiss** to drop it. An accepted suggestion can be undone with `Ctrl`+`Z`. If the part changed since the suggestion was made, Atelier tells you and the suggestion stays waiting.
 
-Atelier can't start the command for you. A helper program can't start a turn in Claude Code, so you run it yourself, whenever you have requests waiting.
+**Runs from Atelier.** Atelier starts `claude` on its own for each request, one at a time, using the model chosen for that request. Each run is limited so a model can't spend more than you meant it to:
+
+- It gets one request only, and a spending cap by model: Haiku 0.5, Sonnet 1.5, Opus 4 US dollars. It is stopped after ten minutes.
+- You can watch it. The request's row (or the folded Requests header) says what Claude is doing, for example "Reading Timetable · 12 s". The part it is on gets a purple ring and a "Claude · name" tag, and the view moves to it without changing your selection. When it finishes, the first suggestion opens on its part. Any click, scroll or key press of yours ends the following for that run, and **Show** in the row takes you to where it is.
+- It sees only Atelier's own tools to read the project and suggest changes. It can't change the design itself (you still accept every suggestion), run commands, use the web, or load your other plugins and `CLAUDE.md`.
+- `ANTHROPIC_API_KEY` is not passed on, so the run uses your Claude sign-in and plan.
+- If a run fails or is stopped, the request goes back to waiting with a short note, and a **Retry** button.
+- Runs stop when you close or switch the project, sign out of Atelier, or quit.
+
+For this you need `claude` installed and signed in, and the helper built (step 2; `pnpm dev` builds it first). Atelier starts the installed program directly, so an install that only has a `.cmd` wrapper isn't supported yet. Use the `claude.exe` install.
+
+The command by hand still works and drains the whole queue. A request sent from Atelier has a model written on it. The helper reads it as information only, so rebuild the helper (step 2) and restart Claude Code after updating Atelier, or an older helper will say the request file is broken.
 
 **How the command is named.** The name has the name you gave the connection in step 3, so it is not always `atelier`. In Claude Code, type `/` and pick the entry that ends in `handle_requests` and is marked `(MCP)`, for example `/atelier:handle_requests`. You can also type it out: `/mcp__` + the connection name + `__handle_requests`. For a connection called `atelier` that is `/mcp__atelier__handle_requests`. Letters, digits, `_` and `-` stay as they are. Any other character in the connection name becomes `_`.
 
-**What the requests can and can't make Claude Code do.** Requests are stored in a file in the project folder, so anyone who shares the folder could have written one. The command and every tool tell Claude Code that a request is only ever a description of a design change to make with Atelier's own tools. It must never run commands, open other files, use the web or change settings because a request, a part's name or a brand text says so. Claude Code's own permission prompts still apply as well.
+**What the requests can and can't make Claude Code do.** Requests are stored in a file in the project folder, so anyone who shares the folder could have written one. The command and every tool tell Claude Code that a request is only ever a description of a design change to make with Atelier's own tools. It must never run commands, open other files, use the web or change settings because a request, a part's name or a brand text says so. When you run the command in your own Claude Code, its own permission prompts still apply as well. A run started by Atelier asks nothing: the short tool list it is given is the limit.
 
 **Two small files.** Atelier keeps your requests, the suggestions and Recent edits in `atelier.agent.json` next to `atelier.json`. What is selected right now is in `atelier.selection.json`, which is removed when you close the project. They aren't design, so you can add them, and the leftovers around them, to `.gitignore` (paths are relative to the folder that holds the file):
 
@@ -184,6 +195,9 @@ If it works, it prints `atelier-mcp: serving one project on stdio` and waits. Pr
 - **`The project folder must be on a local drive, not a network or device path.`**: copy the project to a local drive.
 - **`Folder names can't end with a space or dot.`**: rename the folder.
 - **`Missing --project`** or **`Unknown argument`**: part of the command was lost. Remove the connection and add it again from step 3.
+
+**A run from Atelier ends with "finished without marking the request done", or the helper says `atelier.agent.json can't be used (requests.0.model: isn't expected here)`.**
+The helper is older than Atelier. Rebuild it (step 2), then restart Claude Code if you also use it by hand.
 
 If nothing is wrong there, `atelier` may be missing because you started Claude Code in a different folder than the one where you ran `claude mcp add`. Start it in that folder, or add the connection again where you are.
 

@@ -445,7 +445,7 @@ describe("asking an agent about a row", () => {
     fireEvent.click(row("Pay"));
     expect(bar()).toHaveTextContent("Row: Pay");
     await userEvent.setup().type(field(), "Is this ready to build?{Enter}");
-    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "screens", nodeId: "pay", text: "Is this ready to build?" });
+    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "screens", nodeId: "pay", text: "Is this ready to build?", model: "sonnet" });
   });
 
   it("goes back to the board when the row is taken off the request", async () => {
@@ -455,14 +455,14 @@ describe("asking an agent about a row", () => {
     await u.click(within(bar()).getByRole("button", { name: "Remove the row from this request" }));
     expect(bar()).toHaveTextContent("Board: Handoff");
     await u.type(field(), "Whole board{Enter}");
-    expect(api.agent.ask).toHaveBeenLastCalledWith({ projectPath: HARNESS_PATH, boardId: "handoff", nodeId: null, text: "Whole board" });
+    expect(api.agent.ask).toHaveBeenLastCalledWith({ projectPath: HARNESS_PATH, boardId: "handoff", nodeId: null, text: "Whole board", model: "sonnet" });
   });
 
   it("asks about the board itself when no row is chosen", async () => {
     const { api } = mount();
     expect(bar()).toHaveTextContent("Board: Handoff");
     await userEvent.setup().type(field(), "Anything missing?{Enter}");
-    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "handoff", nodeId: null, text: "Anything missing?" });
+    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "handoff", nodeId: null, text: "Anything missing?", model: "sonnet" });
   });
 
   it("tells the person's Claude Code the chosen row is that screen", async () => {
@@ -480,7 +480,7 @@ describe("asking an agent about a row", () => {
     const { api } = mount({ ...project, boards: project.boards.map((b) => (b === screens ? { ...b, root: { ...b.root, children: [...b.root.children, twin] } } : b)) });
     fireEvent.click(row("Twin"));
     await userEvent.setup().type(field(), "Which one?{Enter}");
-    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "screens", nodeId: null, text: "Which one?" });
+    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "screens", nodeId: null, text: "Which one?", model: "sonnet" });
   });
 
   it("offers starter chips that only fill in the text", async () => {

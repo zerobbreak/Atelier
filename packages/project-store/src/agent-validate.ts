@@ -2,9 +2,11 @@ import { EditStep, MAX_NODE_DEPTH, nodeDepthExceeds } from "@atelier/schema";
 import { cleanAgentName } from "./agent-text.ts";
 import {
   AGENT_LIMITS,
+  AGENT_MODELS,
   type ActivityVia,
   type AgentActivity,
   type AgentBy,
+  type AgentModel,
   type AgentFile,
   type AgentRequest,
   type AgentSuggestion,
@@ -102,7 +104,7 @@ function by(v: unknown, path: string): AgentBy {
 }
 
 function request(v: unknown, path: string): AgentRequest {
-  const o = object(v, path, ["id", "createdAt", "updatedAt", "boardId", "selection", "text", "status"], ["by", "note"]);
+  const o = object(v, path, ["id", "createdAt", "updatedAt", "boardId", "selection", "text", "status"], ["by", "note", "model"]);
   let selection: AgentRequest["selection"] = null;
   if (o["selection"] !== null) {
     const s = object(o["selection"], `${path}.selection`, ["nodeId", "name"]);
@@ -119,6 +121,7 @@ function request(v: unknown, path: string): AgentRequest {
   };
   if (present(o, "by")) out.by = cleanAgentName(text(o["by"], `${path}.by`, 0, AGENT_LIMITS.name));
   if (present(o, "note")) out.note = text(o["note"], `${path}.note`, 0, AGENT_LIMITS.note);
+  if (present(o, "model")) out.model = oneOf<AgentModel>(o["model"], `${path}.model`, AGENT_MODELS);
   return out;
 }
 

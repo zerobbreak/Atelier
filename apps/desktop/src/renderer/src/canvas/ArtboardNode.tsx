@@ -44,6 +44,29 @@ export function ArtboardLabel({ id, name, size, count }: { id: string; name: str
 }
 
 /**
+ * A thin edge and a soft shadow just outside the artboard, so each screen reads as its own sheet on the canvas
+ * whatever its colours are (a white screen on a pale canvas has no edge of its own). Kept about the same thickness
+ * on screen at every zoom, like the label. It sits outside the artboard and takes no clicks, so it changes no size.
+ */
+function ArtboardFrame() {
+  const zoom = useViewportStore((s) => s.transform[2]);
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const edge = 1.5 / z;
+  return (
+    <div
+      aria-hidden="true"
+      data-artboard-frame=""
+      className="pointer-events-none absolute text-ink"
+      style={{
+        inset: -edge,
+        border: `${edge}px solid color-mix(in srgb, currentColor 32%, transparent)`,
+        boxShadow: `0 ${3 / z}px ${14 / z}px color-mix(in srgb, currentColor 16%, transparent)`,
+      }}
+    />
+  );
+}
+
+/**
  * One artboard on the canvas. The rendered output is the only child of its wrapper (renderArtboard may change
  * the root's key), and it is computed only when the node or the tokens/theme change, not when the view moves.
  */
@@ -84,6 +107,7 @@ function ArtboardNodeView({ id, data }: NodeProps<ArtboardFlowNode>) {
   const h = dimension(stored.h, drawn?.h ?? null);
   return (
     <>
+      <ArtboardFrame />
       <ArtboardLabel id={id} name={labelFor(node)} size={w !== null && h !== null ? `${w} × ${h}` : null} count={count} />
       <div ref={body} {...{ [BODY_ATTR]: id }} {...(ctx.quotes !== undefined ? { "data-quotes-only": "true" } : {})}>
         {element}

@@ -115,7 +115,7 @@ describe("the prompt bar", () => {
     const { api } = mount();
     const u = userEvent.setup();
     await u.type(field(), "Make the heading bolder{Enter}");
-    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "b1", nodeId: null, text: "Make the heading bolder" });
+    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "b1", nodeId: null, text: "Make the heading bolder", model: "sonnet" });
     expect(await screen.findByText(/Waiting for Claude Code/)).toBeInTheDocument();
     expect(field()).toHaveValue("");
     expect(screen.getByText(/In Claude Code, type \/ and pick the entry ending in handle_requests/)).toBeInTheDocument();
@@ -153,7 +153,7 @@ describe("the prompt bar", () => {
     const u = userEvent.setup();
     click(element("title"));
     await u.type(field(), "Shorter{Enter}");
-    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "b1", nodeId: "title", text: "Shorter" });
+    expect(api.agent.ask).toHaveBeenCalledWith({ projectPath: HARNESS_PATH, boardId: "b1", nodeId: "title", text: "Shorter", model: "sonnet" });
   });
 
   it("hides the starter chips in a short pane", () => {

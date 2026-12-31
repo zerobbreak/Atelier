@@ -4,6 +4,7 @@ import { assertSafeAbsolutePath, canonicalPath, pathKey } from "@atelier/project
 import {
   agentAskInputSchema,
   agentIdInputSchema,
+  agentRunInputSchema,
   agentSelectionInputSchema,
   agentStateInputSchema,
   artifactsAddInputSchema,
@@ -100,6 +101,12 @@ export interface HandlerDeps {
   editing: ProjectSessions;
   /** Requests, suggestions, recent edits and the current selection. */
   agent: AgentService;
+  /** What runs requests with Claude. Left out, nothing is run and nothing needs stopping. */
+  runner?: {
+    subscribe(cb: (folder: string) => void): () => void;
+    stopProject(folder: string, reason: string): Promise<void>;
+    stopAll(reason: string): Promise<void>;
+  };
   /** Claude artifact links, stored in the project's own atelier.json (no account, no network). */
   artifacts: {
     list(path: string): Promise<ArtifactsList>;
@@ -131,6 +138,8 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
   const quietly = (job: Promise<unknown>): void => {
     job.catch(() => undefined);
   };
+  /** A project that is no longer open must not keep spending the person's Claude limit. */
+  const stopRuns = async (folder: string): Promise<void> => deps.runner?.stopProject(folder, "Stopped because the project was closed. Press Run to try again.");
 
   async function markOpen(event: IpcEventLike, path: string): Promise<void> {
     let folder: string;
@@ -142,13 +151,19 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
     const sender = event.sender;
     const previous = openProjects.get(sender);
     openProjects.set(sender, folder);
-    if (previous !== undefined && pathKey(previous) !== pathKey(folder)) quietly(deps.agent.clearSelection(previous));
+    if (previous !== undefined && pathKey(previous) !== pathKey(folder)) {
+      quietly(deps.agent.clearSelection(previous));
+      quietly(stopRuns(previous));
+    }
     if (!closeHooked.has(sender)) {
       closeHooked.add(sender);
       sender.once?.("destroyed", () => {
         const open = openProjects.get(sender);
         openProjects.delete(sender);
-        if (open !== undefined) quietly(deps.agent.clearSelection(open));
+        if (open !== undefined) {
+          quietly(deps.agent.clearSelection(open));
+          quietly(stopRuns(open));
+        }
       });
     }
   }
@@ -270,6 +285,10 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
         () => undefined,
       );
     };
+    // Atelier starting or finishing a run changes what the window should show, with no change to the file itself.
+    const unsubscribeRunner = deps.runner?.subscribe((folder) => {
+      if (pathKey(folder) === pathKey(path)) onAgentChange();
+    });
     let watcher: ProjectWatcher;
     try {
       watcher = deps.watchProject(
@@ -280,11 +299,13 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
         onAgentChange,
       );
     } catch {
+      unsubscribeRunner?.();
       throw new UserFacingError("Couldn't watch this project for changes");
     }
     entry.stop = () => {
       if (!entry.active) return;
       entry.active = false;
+      unsubscribeRunner?.();
       if (watches.get(sender) === entry) watches.delete(sender);
       watcher.close();
       if (!sender.isDestroyed()) {
@@ -322,6 +343,12 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
     const input = parseOne(agentIdInputSchema, args);
     await requireOpen(event, input.projectPath);
     return deps.agent.cancelRequest(input);
+  });
+
+  handle(CHANNELS.agentRun, async (event, ...args) => {
+    const input = parseOne(agentRunInputSchema, args);
+    await requireOpen(event, input.projectPath);
+    return deps.agent.run(input);
   });
 
   handle(CHANNELS.agentPreview, async (event, ...args) => {
@@ -384,6 +411,7 @@ export function registerHandlers(ipcMain: IpcMainLike, deps: HandlerDeps): void 
 
   handle(CHANNELS.accountSignOut, async (_e, ...args) => {
     noInputSchema.parse(args);
+    await deps.runner?.stopAll("Stopped because you signed out. Press Run to try again.").catch(() => undefined);
     return deps.account.signOut();
   });
 

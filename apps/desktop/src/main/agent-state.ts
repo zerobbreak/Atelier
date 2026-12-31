@@ -17,12 +17,14 @@ import {
   type AgentRequest,
   type AgentSuggestion,
 } from "@atelier/project-store";
+import type { RunProgress } from "../shared/progress.ts";
 import type { AgentActivityInfo, AgentRequestInfo, AgentState, AgentSuggestionInfo } from "../shared/ipc.ts";
 
 // What the renderer is told about the agent file: plain strings only. Nothing in it is a step, and every string
 // from the file has lost its control and bidirectional characters, because the file is untrusted.
 
 const MAX_CHANGE_LINES = 12;
+const NOT_RUNNING: ReadonlySet<string> = new Set();
 
 /** The board when it exists, else an empty one, so a sentence can still be made from the steps alone. */
 function boardOrStub(project: Project | null, boardId: string): Board {
@@ -69,7 +71,18 @@ export function staleReason(project: Project | null, boardId: string, steps: Edi
 
 const text = (s: string | undefined, keepLines = false): string => cleanText(s ?? "", { keepLines });
 
-function requestInfo(r: AgentRequest): AgentRequestInfo {
+const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
+
+/** The step Claude is on, with the one string the model wrote (a suggestion's title) cleaned and clipped. */
+function progressInfo(p: RunProgress): RunProgress {
+  const info: RunProgress = { step: p.step, startedAt: p.startedAt };
+  if (p.boardId !== undefined) info.boardId = p.boardId;
+  if (p.nodeId !== undefined) info.nodeId = p.nodeId;
+  if (p.title !== undefined) info.title = clipText(cleanText(p.title), 120);
+  return info;
+}
+
+function requestInfo(r: AgentRequest, running: ReadonlySet<string>, progress: ReadonlyMap<string, RunProgress>): AgentRequestInfo {
   const info: AgentRequestInfo = {
     id: r.id,
     createdAt: r.createdAt,
@@ -79,6 +92,12 @@ function requestInfo(r: AgentRequest): AgentRequestInfo {
     text: text(r.text, true),
     status: r.status,
   };
+  if (r.model !== undefined) info.model = r.model;
+  if (running.has(r.id)) {
+    info.running = true; // from the runner in this process, never from the file
+    const p = progress.get(r.id);
+    if (p !== undefined) info.progress = progressInfo(p);
+  }
   if (r.by !== undefined) info.by = cleanAgentName(r.by);
   if (r.note !== undefined) info.note = text(r.note, true);
   return info;
@@ -123,7 +142,12 @@ function activityInfo(a: AgentActivity): AgentActivityInfo {
  * given it is read from the folder, and only if something is pending. Never throws: a missing file is an empty list,
  * an unusable one is `broken`, and a project that can't be read just means nothing is called stale.
  */
-export async function buildAgentState(folder: string, project?: Project | null): Promise<AgentState> {
+export async function buildAgentState(
+  folder: string,
+  project?: Project | null,
+  running: ReadonlySet<string> = NOT_RUNNING,
+  progress: ReadonlyMap<string, RunProgress> = NO_PROGRESS,
+): Promise<AgentState> {
   let read;
   try {
     read = await readAgentFile(folder);
@@ -151,7 +175,7 @@ export async function buildAgentState(folder: string, project?: Project | null):
   };
   return {
     status: "ok",
-    requests: safely(data.requests, requestInfo),
+    requests: safely(data.requests, (r) => requestInfo(r, running, progress)),
     suggestions: safely(data.suggestions, (s) => suggestionInfo(s, current)),
     activity: safely(data.activity, activityInfo),
   };

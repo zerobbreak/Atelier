@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, Project } from "@atelier/schema";
 import type { AgentRequestInfo, AgentState, AtelierApi } from "../../../shared/ipc.ts";
+import type { ModelId } from "../../../shared/models.ts";
 import { userMessage } from "../lib/userMessage.ts";
 import { isOpen, visibleRequests } from "./agentView.ts";
 
 // What the person's Claude Code has left in atelier.agent.json, as main reports it: requests, suggestions and
-// activity. Atelier never starts Claude and can't see whether it runs: this is only what is in the file.
+// activity. Sending a request (or pressing Run) makes main run the person's own Claude Code on it with the model they
+// picked; `running` on a request says main is doing that. Anything else is only what is in the file: a Claude Code
+// the person started themselves is not visible here.
 //
 // Accepting a suggestion and reverting an edit are NOT here: they change the project, so they go through the same
 // queue as every other edit (`useEditing.accept` and `.revert`) and hand the agent state they return to `applyState`.
@@ -23,7 +26,9 @@ export type Agent = {
   /** Asks main for the state again, a moment from now. */
   refresh: () => void;
   /** Adds a request. Resolves to null when it was sent, else to the reason it was not (the text stays with the person). */
-  ask: (input: { boardId: string; nodeId: string | null; text: string }) => Promise<string | null>;
+  ask: (input: { boardId: string; nodeId: string | null; text: string; model?: ModelId }) => Promise<string | null>;
+  /** Runs (or retries) a request that is waiting, with this model. Says why in the usual place when it can't start. */
+  run: (id: string, model: ModelId) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   dismiss: (id: string) => Promise<void>;
   /** The board as it would be if the suggestion were accepted. Nothing is saved. A string is the reason there is none. */
@@ -114,7 +119,7 @@ export function useAgent({ path, project, report }: AgentOptions): Agent {
     refresh();
   }, [project, refresh]);
 
-  const ask = useCallback(async (input: { boardId: string; nodeId: string | null; text: string }): Promise<string | null> => {
+  const ask = useCallback(async (input: { boardId: string; nodeId: string | null; text: string; model?: ModelId }): Promise<string | null> => {
     try {
       const api = window.atelier?.agent;
       if (!api) return "Asking an agent isn't available right now.";
@@ -139,6 +144,7 @@ export function useAgent({ path, project, report }: AgentOptions): Agent {
     },
     [applyState, refreshNow],
   );
+  const run = useCallback((id: string, model: ModelId) => decide((api, projectPath) => api.run({ projectPath, id, model })), [decide]);
   const cancel = useCallback((id: string) => decide((api, projectPath) => api.cancelRequest({ projectPath, id })), [decide]);
   const dismiss = useCallback((id: string) => decide((api, projectPath) => api.dismiss({ projectPath, id })), [decide]);
   const reset = useCallback(() => decide((api, projectPath) => api.reset(projectPath)), [decide]);
@@ -172,5 +178,5 @@ export function useAgent({ path, project, report }: AgentOptions): Agent {
     [state, cleared],
   );
 
-  return { state, requests, applyState, refresh, ask, cancel, dismiss, preview, reset, clearFinished };
+  return { state, requests, applyState, refresh, ask, run, cancel, dismiss, preview, reset, clearFinished };
 }

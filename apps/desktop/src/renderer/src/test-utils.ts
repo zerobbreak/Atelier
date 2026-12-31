@@ -334,6 +334,15 @@ export function installApi(overrides: { status?: AuthStatus; recent?: RecentProj
       request.updatedAt = agentNow();
       return agentStateNow();
     }),
+    run: vi.fn<AtelierApi["agent"]["run"]>(async ({ id }) => {
+      agentUsable();
+      const request = agentData.requests.find((r) => r.id === id);
+      if (!request) throw new Error("That request isn't in the list any more.");
+      if (request.status !== "queued") throw new Error("That request isn't waiting.");
+      request.status = "working";
+      request.updatedAt = agentNow();
+      return agentStateNow();
+    }),
     preview: vi.fn<AtelierApi["agent"]["preview"]>(async ({ id }) => {
       agentUsable();
       const s = findSuggestion(id);

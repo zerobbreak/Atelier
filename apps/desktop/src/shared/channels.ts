@@ -20,6 +20,7 @@ export const CHANNELS = {
   agentChanged: "agent:changed", // main to renderer event
   agentAsk: "agent:ask",
   agentCancelRequest: "agent:cancel-request",
+  agentRun: "agent:run",
   agentPreview: "agent:preview",
   agentAccept: "agent:accept",
   agentDismiss: "agent:dismiss",
@@ -58,6 +59,7 @@ export const INVOKE_CHANNELS: readonly Channel[] = [
   CHANNELS.agentState,
   CHANNELS.agentAsk,
   CHANNELS.agentCancelRequest,
+  CHANNELS.agentRun,
   CHANNELS.agentPreview,
   CHANNELS.agentAccept,
   CHANNELS.agentDismiss,

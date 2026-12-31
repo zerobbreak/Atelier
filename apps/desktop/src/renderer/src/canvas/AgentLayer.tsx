@@ -20,6 +20,8 @@ export type AgentCanvas = {
   card: ReactNode | null;
   /** Room at the bottom the card keeps clear of (the prompt bar). */
   reserveBottom: number;
+  /** The part Claude is working on right now (while Atelier runs a request): it gets a ring and a small tag. */
+  focus?: { nodeId: string; label: string } | null;
 };
 
 const PURPLE = "#8A5A9E";
@@ -28,6 +30,7 @@ const MAX_MARKERS = 60;
 const EDGE = 4;
 
 type Spot = { nodeId: string; label: string; x: number; y: number };
+type Ring = { nodeId: string; label: string; x: number; y: number; w: number; h: number };
 
 function where(artboards: Node[], nodeId: string): { index: number; node: Node } | null {
   for (let index = 0; index < artboards.length; index++) {
@@ -72,17 +75,32 @@ export function AgentLayer({
   const cardRef = useRef<HTMLDivElement>(null);
   const cardSize = useSize(cardRef);
   const [spots, setSpots] = useState<Spot[]>([]);
+  const [ring, setRing] = useState<Ring | null>(null);
   const last = useRef<{ key: string | null; box: FlowBox | null }>({ key: null, box: null });
   if (last.current.key !== selectedKey) last.current = { key: selectedKey, box: null };
   if (drawn !== null) last.current.box = drawn.box;
 
   const { markers } = agent;
-  const latest = useRef({ artboards, markers, bus, surface });
-  latest.current = { artboards, markers, bus, surface };
+  const focus = agent.focus ?? null;
+  const latest = useRef({ artboards, markers, bus, surface, focus });
+  latest.current = { artboards, markers, bus, surface, focus };
   const measure = useCallback(() => {
-    const { artboards: boards, markers: wanted, bus: channel, surface: el } = latest.current;
+    const { artboards: boards, markers: wanted, bus: channel, surface: el, focus: following } = latest.current;
     const base = el.current?.getBoundingClientRect();
-    if (!base || !channel) return setSpots((prev) => (prev.length === 0 ? prev : []));
+    if (!base || !channel) {
+      setRing((prev) => (prev === null ? prev : null));
+      return setSpots((prev) => (prev.length === 0 ? prev : []));
+    }
+    let nextRing: Ring | null = null;
+    if (following !== null) {
+      const at = where(boards, following.nodeId);
+      const element = at === null ? null : findRenderedElement(channel.body(flowNodeId(at.index, String(boards[at.index]!.id))), domIdOf(at.node));
+      if (element !== null) {
+        const rect = element.getBoundingClientRect();
+        nextRing = { nodeId: following.nodeId, label: following.label, x: Math.round(rect.left - base.left), y: Math.round(rect.top - base.top), w: Math.round(rect.width), h: Math.round(rect.height) };
+      }
+    }
+    setRing((prev) => (prev === nextRing || (prev !== null && nextRing !== null && prev.nodeId === nextRing.nodeId && prev.label === nextRing.label && prev.x === nextRing.x && prev.y === nextRing.y && prev.w === nextRing.w && prev.h === nextRing.h) ? prev : nextRing));
     const next: Spot[] = [];
     for (const m of wanted) {
       if (next.length >= MAX_MARKERS) break;
@@ -98,7 +116,7 @@ export function AgentLayer({
   // Anything that moves a part: a pan or zoom, other markers, new artboards. An artboard that redraws tells the bus.
   useLayoutEffect(() => {
     measure();
-  }, [measure, x, y, zoom, markers, artboards, width, height]);
+  }, [measure, x, y, zoom, markers, artboards, width, height, focus]);
   useLayoutEffect(() => {
     if (!bus) return;
     let frame = 0;
@@ -167,6 +185,14 @@ export function AgentLayer({
           <i aria-hidden="true" className="box-border size-3 rounded-full border-2 bg-surface" style={{ borderColor: PURPLE }} />
         </button>
       ))}
+      {ring !== null ? (
+        <div data-testid="claude-focus" aria-hidden="true" className="absolute" style={{ left: ring.x - 3, top: ring.y - 3, width: ring.w + 6, height: ring.h + 6 }}>
+          <i className="absolute inset-0 animate-pulse rounded-[4px] border-2" style={{ borderColor: PURPLE, boxShadow: `0 0 0 3px ${PURPLE}22` }} />
+          <span className="absolute bottom-full left-0 mb-1 max-w-[220px] truncate rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium text-white" style={{ backgroundColor: PURPLE }}>
+            Claude · {ring.label}
+          </span>
+        </div>
+      ) : null}
       {card}
     </div>
   );

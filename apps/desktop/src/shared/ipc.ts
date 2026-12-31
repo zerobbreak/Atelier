@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { BOARD_LIMITS, BoardKind, BoardLink, ProjectName, type Board, type BoardOperation, type Project } from "@atelier/schema";
+import type { RunProgress } from "./progress.ts";
+import { MODEL_IDS, type ModelId } from "./models.ts";
 
 export type AuthStatus =
   | { state: "cli-missing" }
@@ -89,6 +91,12 @@ export type AgentRequestInfo = {
   selection: { nodeId: string; name: string } | null;
   text: string;
   status: "queued" | "working" | "done" | "cancelled";
+  /** The model Atelier runs it with. Absent on requests made before the picker, or left for the person's own Claude Code. */
+  model?: ModelId;
+  /** True while Atelier itself is running Claude for this request (or has it waiting its turn behind another). Never read from the file. */
+  running?: boolean;
+  /** What Claude is doing right now, while Atelier is running it. Never read from the file. */
+  progress?: RunProgress;
   by?: string;
   note?: string;
 };
@@ -159,8 +167,9 @@ export interface AtelierApi {
   agent: {
     state(projectPath: string): Promise<AgentState>; // rejects only when the project isn't open in this window
     onChanged(cb: (change: AgentChange) => void): () => void; // returns unsubscribe
-    ask(input: { projectPath: string; boardId: string; nodeId: string | null; text: string }): Promise<AgentState>; // adds a queued request
-    cancelRequest(input: { projectPath: string; id: string }): Promise<AgentState>; // only while queued or working
+    ask(input: { projectPath: string; boardId: string; nodeId: string | null; text: string; model?: ModelId }): Promise<AgentState>; // adds a queued request and starts Claude on it with that model (default Sonnet)
+    cancelRequest(input: { projectPath: string; id: string }): Promise<AgentState>; // only while queued or working; stops Claude if Atelier is running it
+    run(input: { projectPath: string; id: string; model?: ModelId }): Promise<AgentState>; // runs (or retries) a queued request, never one that is being worked on. Rejects with a plain message when it can't start
     preview(input: { projectPath: string; id: string }): Promise<{ board: Board }>; // the board as it would be; nothing is saved
     accept(input: { projectPath: string; id: string }): Promise<{ result: EditResult; agent: AgentState }>; // rejects with a plain message when it no longer fits; it then stays pending
     dismiss(input: { projectPath: string; id: string }): Promise<AgentState>;
@@ -382,9 +391,16 @@ export const AGENT_REQUEST_TEXT_MAX = 2000;
 
 export const agentStateInputSchema = absolutePathSchema;
 export const agentAskInputSchema = z
-  .object({ projectPath: absolutePathSchema, boardId: nodeRef, nodeId: nodeRef.nullable(), text: z.string().min(1).max(AGENT_REQUEST_TEXT_MAX * 2) })
+  .object({
+    projectPath: absolutePathSchema,
+    boardId: nodeRef,
+    nodeId: nodeRef.nullable(),
+    text: z.string().min(1).max(AGENT_REQUEST_TEXT_MAX * 2),
+    model: z.enum(MODEL_IDS).optional(), // only the three known aliases ever reach a command line
+  })
   .strict(); // the text is trimmed and cleaned in main; the generous cap here only keeps absurd input out
 export const agentIdInputSchema = z.object({ projectPath: absolutePathSchema, id: z.string().min(1).max(200) }).strict();
+export const agentRunInputSchema = z.object({ projectPath: absolutePathSchema, id: z.string().min(1).max(200), model: z.enum(MODEL_IDS).optional() }).strict();
 export const agentSelectionInputSchema = z.union([
   z.object({ projectPath: absolutePathSchema, boardId: nodeRef, artboardId: nodeRef.nullable(), nodeId: nodeRef.nullable() }).strict(),
   z.object({ projectPath: absolutePathSchema, boardId: z.null() }).strict(),

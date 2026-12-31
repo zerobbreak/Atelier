@@ -93,6 +93,7 @@ function requestView(r: AgentRequest): Record<string, unknown> {
     text: cleanText(r.text, { keepLines: true }),
     createdAt: r.createdAt,
   };
+  if (r.model !== undefined) out["model"] = r.model; // which model Atelier runs it with; only informative here
   if (r.by !== undefined) out["by"] = r.by;
   if (r.note !== undefined) out["note"] = cleanText(r.note);
   if (r.updatedAt !== r.createdAt) out["updatedAt"] = r.updatedAt;

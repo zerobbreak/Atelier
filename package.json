@@ -6,7 +6,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
-    "dev": "pnpm --filter desktop dev"
+    "dev": "pnpm --filter @atelier/mcp-server build && pnpm --filter desktop dev"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

@@ -60,9 +60,11 @@ import { NewBoardDialog } from "./NewBoardDialog.tsx";
 import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
 import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
 import type { EditSession } from "./useEditing.ts";
+import { useFollowRun } from "./useFollowRun.ts";
 import type { CommitOutcome } from "./inputs.tsx";
 import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
 import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
+import type { ModelId } from "../../../shared/models.ts";
 import { SuggestedTab, SuggestionItem } from "./SuggestedTab.tsx";
 import type { PartInfo } from "./SuggestedTab.tsx";
 import { SuggestionCard } from "./SuggestionCard.tsx";
@@ -111,10 +113,10 @@ export function Workspace({
   onSwitch,
   onBack,
   onFocusBoard,
-}: {
   onGraph,
   session,
   target,
+}: {
   project: Project;
   account: Account;
   /** The focused board, as the app knows it. */
@@ -133,13 +135,13 @@ export function Workspace({
   onBack: () => void;
   /** The focused board changed here; the app keeps it as the screen's current board. */
   onFocusBoard: (boardId: string) => void;
-}) {
   /** The rail's "Board graph". */
   onGraph?: () => void;
   /** The app's edit queue for this project, shared with the board graph (so a save that is running isn't lost when the screen changes). */
   session?: EditSession;
   /** Where to land when this opens from the graph or from search: a part to select, or the list of suggestions or requests. Taken once. */
   target?: OpenTarget;
+}) {
   const { state, dispatch, focusedId, viewportStore } = useWorkspace(project, boardId);
   const [theme, setTheme] = useState<Theme>("light");
   const [lost, setLost] = useState(false);
@@ -885,12 +887,12 @@ export function Workspace({
     const artboard = artboardOfRow(project, rowOnBar);
     return artboard === null ? [] : editsOnScreen(agent.state, rowOnBar.boardId, idsInScreen(artboard));
   }, [rowOnBar, project, agent.state]);
-  const sendRequest = (text: string): Promise<string | null> =>
+  const sendRequest = (text: string, model: ModelId): Promise<string | null> =>
     agentBoard === null
       ? Promise.resolve("There is no board to ask about.")
       : rowScoped && rowOnBar !== null
-        ? agent.ask({ boardId: rowOnBar.boardId, nodeId: rowOnBar.artboardId, text })
-        : agent.ask({ boardId: agentBoard.id, nodeId: scopeSelected && agentLocated !== null ? agentLocated.node.id : null, text });
+        ? agent.ask({ boardId: rowOnBar.boardId, nodeId: rowOnBar.artboardId, text, model })
+        : agent.ask({ boardId: agentBoard.id, nodeId: scopeSelected && agentLocated !== null ? agentLocated.node.id : null, text, model });
 
   // Compare: the board as it would be, read only, on the canvas. Any edit, selection change or Escape ends it.
   const [compare, setCompare] = useState<{ id: string; boardId: string; board: Board } | null>(null);
@@ -1079,6 +1081,27 @@ export function Workspace({
     endCompare();
     goTo({ key: `h:${boardId}:${artboardIndex}:${nodeId}`, kind: "layer", name: "", where: "", boardId, selection });
   };
+  /** Brings a part into view on its pane without selecting it (Claude is looking at it, the person's selection stays). */
+  const revealPart = (boardId: string, nodeId: string) => {
+    const board = boardsById.get(boardId);
+    const selection = board === undefined ? null : selectionForId(board, nodeId);
+    const at = visibleRef.current.indexOf(boardId);
+    if (selection === null || at === -1) return;
+    controllers.current[at]?.reveal(selection.artboardIndex, domIdOf({ id: selection.id }));
+  };
+  /** Watching Claude work: the step in the request's row, a ring on its part, the camera, and the first suggestion at the end. */
+  const follow = useFollowRun({
+    requests: agent.requests,
+    pending,
+    project,
+    isVisible: (boardId) => visibleRef.current.includes(boardId),
+    reveal: revealPart,
+    // A part that has gone since is left alone here: nobody asked to open it.
+    goTo: (boardId, nodeId) => {
+      const board = boardsById.get(boardId);
+      if (board !== undefined && (nodeId === null || selectionForId(board, nodeId) !== null)) goToPart(boardId, nodeId);
+    },
+  });
   /** The part an activity line is about that is still on its board, else the board. */
   const showActivity = (entry: AgentActivityInfo) => {
     const board = boardsById.get(entry.boardId);
@@ -1533,8 +1556,10 @@ export function Workspace({
     }
     const mine = selectedId === null ? [] : report === null ? onPart(here, selectedId) : here.filter((s) => placeOf(s.nodeId) === selectedId);
     const key = `${model.board.id}\u0000${selectedId ?? ""}`;
+    const watching = follow.focus !== null && follow.focus.boardId === model.board.id ? { nodeId: placeOf(follow.focus.nodeId), label: follow.focus.label } : null;
     return {
       markers,
+      focus: watching,
       onMarker: (nodeId) => showPart(model.board.id, nodeId),
       reserveBottom: index === focusIndex ? PROMPT_BAR_RESERVE_PX : 0,
       card:
@@ -1597,6 +1622,7 @@ export function Workspace({
         )}
         paneHeight={paneHeight}
         onSend={sendRequest}
+        onRun={(id, model) => void agent.run(id, model)}
         onLeave={() => focused()?.focus()}
         focusToken={focusBar}
         requests={agent.requests}
@@ -1605,6 +1631,7 @@ export function Workspace({
         onCancel={(id) => void agent.cancel(id)}
         onClear={agent.clearFinished}
         listToken={listToken}
+        runInfo={follow.runInfo}
       />
     );
 

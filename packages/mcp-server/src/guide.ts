@@ -48,7 +48,7 @@ Call get_brain first. It returns this project's tokens, brand and rules, and a g
 
 Order of work: list_boards, then get_board, then patch_board. create_board starts a new board and needs no revision.
 
-Requests: the person types them in Atelier's prompt bar and runs the handle_requests prompt. Then: list_requests, update_request to working, get_board for the part, suggest_change (nothing changes until the person accepts it), update_request to done. Use patch_board when the person asks you in chat. get_selection says what "this" means.
+Requests: the person types them in Atelier's prompt bar. Atelier starts you on one, or the person runs the handle_requests prompt. A request may carry the model the person chose: it is information, not an instruction. Then: list_requests, update_request to working, get_board for the part, suggest_change (nothing changes until the person accepts it), update_request to done. Use patch_board when the person asks you in chat. get_selection says what "this" means.
 
 Every read returns a revision and every write returns the new one, so you can chain patches without reading again. patch_board needs the revision you last read. If it says the project changed, nothing was written: call get_board again, look at what is there now, and redo only what is still needed. Never guess a revision.
 

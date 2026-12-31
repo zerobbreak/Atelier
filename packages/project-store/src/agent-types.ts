@@ -30,6 +30,10 @@ export const AGENT_LIMITS = {
 
 export const AGENT_NAME_MAX = 60;
 
+/** The models a request can ask for. These are the `claude --model` aliases, so each one follows the newest model of its kind. */
+export const AGENT_MODELS = ["haiku", "sonnet", "opus"] as const;
+export type AgentModel = (typeof AGENT_MODELS)[number];
+
 export type AgentBy = { kind: "person" } | { kind: "agent"; name: string };
 export type RequestStatus = "queued" | "working" | "done" | "cancelled";
 export type SuggestionStatus = "pending" | "accepted" | "dismissed";
@@ -43,6 +47,8 @@ export type AgentRequest = {
   selection: { nodeId: string; name: string } | null;
   text: string;
   status: RequestStatus;
+  /** The model Atelier runs this request with. Absent on requests typed before the picker existed, and on ones a person hands to their own Claude Code. */
+  model?: AgentModel | undefined;
   by?: string | undefined;
   note?: string | undefined;
 };

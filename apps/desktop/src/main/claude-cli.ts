@@ -180,9 +180,16 @@ export async function runClaude(
   });
 }
 
+export interface SpawnOptions {
+  /** The folder claude starts in. Atelier's request runs pass an empty private one, never the project. */
+  cwd?: string;
+  /** The whole environment of the child, not a patch. Leave out to inherit this process's. */
+  env?: NodeJS.ProcessEnv;
+}
+
 /** Spawns claude with piped stdio and stdin left open. Returns null when the binary is missing.
  *  Pass `path` (from resolveClaudePath) to skip a second lookup. */
-export async function spawnClaude(args: string[], path?: string): Promise<ChildProcess | null> {
+export async function spawnClaude(args: string[], path?: string, opts: SpawnOptions = {}): Promise<ChildProcess | null> {
   const resolved = path ?? (await resolveClaudePath());
   if (!resolved) return null;
   const inv = buildInvocation(resolved, args);
@@ -191,6 +198,8 @@ export async function spawnClaude(args: string[], path?: string): Promise<ChildP
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
+    ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
   });
 }
 

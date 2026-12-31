@@ -4,6 +4,8 @@ import { cancelLogin, getAuthStatus, login } from "./auth.ts";
 import { readProjectSnapshot } from "@atelier/project-store";
 import { createAccount } from "./account.ts";
 import { createAgentService, createActivityHooks } from "./agent-service.ts";
+import { createAgentRunner } from "./agent-runner.ts";
+import { locateMcpServer } from "./mcp-server-path.ts";
 import { createApiClient } from "./api-client.ts";
 import { createChangeSequence } from "./change-sequence.ts";
 import { registerHandlers } from "./ipc-handlers.ts";
@@ -64,7 +66,12 @@ const apiClient = createApiClient({ apiBaseUrl: publicConfig.apiBaseUrl, account
 // One order for everything main tells the renderer about a project (edit results and watcher events alike).
 const sequence = createChangeSequence();
 const editing = createProjectSessions({ sequence, activity: createActivityHooks() });
-const agent = createAgentService({ sessions: editing });
+// Runs a request in the person's own Claude Code, with the model they picked, when they press Send or Run.
+const runner = createAgentRunner({
+  workDir: join(app.getPath("userData"), "runs"),
+  mcpServerPath: () => locateMcpServer({ appPath: app.getAppPath(), envPath: process.env["ATELIER_MCP_PATH"] }),
+});
+const agent = createAgentService({ sessions: editing, runner });
 
 registerHandlers(ipcMain, {
   userDataDir: app.getPath("userData"),
@@ -92,6 +99,7 @@ registerHandlers(ipcMain, {
     watchProject(path, onChange, { readSnapshot: readProjectSnapshot, sequence, ...(onAgentChange ? { onAgentChange } : {}) }),
   editing,
   agent,
+  runner,
   // Stored in the project folder. The Atelier account and Neon Function stay wired above for a later,
   // optional cloud sync, but no project data is sent to them.
   artifacts: createLocalArtifacts({
@@ -120,12 +128,13 @@ void app.whenReady().then(() => {
 let quitting = false;
 app.on("before-quit", (event) => {
   void cancelLogin();
+  runner.killAllSync(); // a run left going would keep spending the person's Claude limit with no window to show it
   agent.clearAllSelectionsSync(); // at once, whatever happens next
   if (quitting) return;
   quitting = true;
   event.preventDefault();
   const timeout = new Promise<void>((done) => setTimeout(done, 1500));
-  void Promise.race([agent.shutdown().catch(() => undefined), timeout]).finally(() => app.quit());
+  void Promise.race([Promise.all([runner.stopAll("Stopped when Atelier closed. Press Run to try again."), agent.shutdown()]).catch(() => undefined), timeout]).finally(() => app.quit());
 });
 
 app.on("window-all-closed", () => {

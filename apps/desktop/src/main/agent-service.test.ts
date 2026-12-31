@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RunProgress } from "../shared/progress.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBoardEdit, type BoardOperation, type EditStep, type Project } from "@atelier/schema";
 import { AGENT_FILE, AGENT_LOCK_FILE, SELECTION_FILE, readAgentFile, readProjectSnapshot, readSelection, updateAgentFile, updateProjectFile, type AgentActivity } from "@atelier/project-store";
 import type { AgentState } from "../shared/ipc.ts";
@@ -498,5 +499,115 @@ describe("the selection file", () => {
     await agent.shutdown();
     expect(await readSel()).toBeNull();
     expect((await agentData()).activity).toHaveLength(1);
+  });
+});
+
+
+describe("running requests with Claude", () => {
+  const fakeRunner = () => ({
+    start: vi.fn(async (_i: { folder: string; id: string; model?: string | undefined }) => undefined),
+    cancel: vi.fn((_folder: string, _id: string) => undefined),
+    runningIds: vi.fn((_folder: string): ReadonlySet<string> => new Set()),
+    progressOf: vi.fn((_folder: string): ReadonlyMap<string, RunProgress> => new Map()),
+  });
+  const withRunner = (runner: ReturnType<typeof fakeRunner>) => createAgentService({ sessions, lockTimeoutMs: 300, selectionDebounceMs: 30, runner });
+  const ask = (a: AgentService, extra: { model?: "haiku" | "sonnet" | "opus" } = {}) => a.ask({ projectPath: folder, boardId: "screens", nodeId: null, text: "Make it calmer", ...extra });
+
+  it("starts a request the moment the person sends it, with the model they picked, and records the model", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    const state = ok(await ask(a, { model: "haiku" }));
+    expect(state.requests[0]).toMatchObject({ status: "queued", model: "haiku" });
+    const id = (await agentData()).requests[0]!.id;
+    expect((await agentData()).requests[0]!.model).toBe("haiku");
+    expect(runner.start).toHaveBeenCalledOnce();
+    expect(runner.start).toHaveBeenCalledWith({ folder: expect.any(String), id, model: "haiku" });
+    await a.settled();
+  });
+
+  it("uses Sonnet, never Opus, when no model comes with the request", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    await ask(a);
+    expect((await agentData()).requests[0]!.model).toBe("sonnet");
+    expect(runner.start.mock.calls[0]![0].model).toBe("sonnet");
+    await a.settled();
+  });
+
+  it("still saves a request when the runner refuses to start (the runner leaves the note)", async () => {
+    const runner = fakeRunner();
+    runner.start.mockRejectedValueOnce(new Error("Claude Code isn't installed"));
+    const a = withRunner(runner);
+    expect(ok(await ask(a, { model: "sonnet" })).requests).toHaveLength(1);
+    await a.settled();
+  });
+
+  it("without a runner a request only waits, as before, and names no model", async () => {
+    const state = ok(await ask(agent, { model: "opus" }));
+    expect(state.requests[0]!.model).toBeUndefined();
+    expect((await agentData()).requests[0]!.model).toBeUndefined();
+    await expect(agent.run({ projectPath: folder, id: state.requests[0]!.id })).rejects.toThrow(/isn't available/);
+  });
+
+  it("says which requests Atelier is running, from the runner and not from the file", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    const first = ok(await ask(a, { model: "haiku" })).requests[0]!;
+    runner.runningIds.mockReturnValue(new Set([first.id]));
+    expect(ok(await a.state(folder)).requests[0]!.running).toBe(true);
+    runner.runningIds.mockReturnValue(new Set());
+    expect(ok(await a.state(folder)).requests[0]!.running).toBeUndefined();
+    await a.settled();
+  });
+
+  it("runs a waiting request when asked, and never one it finds by itself", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    await updateAgentFile(folder, (d) => ({ ...d, requests: [{ id: "r1", createdAt: T, updatedAt: T, boardId: "screens", selection: null, text: "x", status: "queued" as const }] }));
+    await a.state(folder); // reading the file starts nothing
+    expect(runner.start).not.toHaveBeenCalled();
+    await a.run({ projectPath: folder, id: "r1", model: "opus" });
+    expect(runner.start).toHaveBeenCalledWith({ folder: expect.any(String), id: "r1", model: "opus" });
+    await a.settled();
+  });
+
+  it("passes a refusal to start on, in plain words", async () => {
+    const runner = fakeRunner();
+    runner.start.mockRejectedValueOnce(new Error("That request is already being worked on."));
+    const a = withRunner(runner);
+    await expect(a.run({ projectPath: folder, id: "r1" })).rejects.toThrow(/already being worked on/);
+    await a.settled();
+  });
+
+  it("shows what Claude is doing only for a request that is running, with the one model-written string cleaned", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    const first = ok(await ask(a)).requests[0]!;
+    const second = ok(await a.ask({ projectPath: folder, boardId: "screens", nodeId: null, text: "Another" })).requests[1]!;
+    runner.runningIds.mockReturnValue(new Set([first.id]));
+    runner.progressOf.mockReturnValue(
+      new Map<string, RunProgress>([
+        [first.id, { step: "suggesting", startedAt: "2026-12-01T10:00:00.000Z", boardId: "screens", nodeId: "hero", title: "Calmer\u202e title" }],
+        [second.id, { step: "reading", startedAt: null }], // not running: must not show
+      ]),
+    );
+    const state = ok(await a.state(folder));
+    const byId = new Map(state.requests.map((r) => [r.id, r]));
+    const progress = byId.get(first.id)?.progress;
+    expect(progress).toMatchObject({ step: "suggesting", startedAt: "2026-12-01T10:00:00.000Z", boardId: "screens", nodeId: "hero" });
+    expect(progress?.title).toMatch(/^Calmer\s+title$/);
+    expect(progress?.title).not.toContain("\u202e");
+    expect(byId.get(second.id)?.progress).toBeUndefined();
+    await a.settled();
+  });
+
+  it("tells the runner when the person cancels, so Claude stops", async () => {
+    const runner = fakeRunner();
+    const a = withRunner(runner);
+    const { id } = ok(await ask(a, { model: "sonnet" })).requests[0]!;
+    await a.cancelRequest({ projectPath: folder, id });
+    expect(runner.cancel).toHaveBeenCalledWith(expect.any(String), id);
+    expect((await agentData()).requests[0]!.status).toBe("cancelled");
+    await a.settled();
   });
 });
