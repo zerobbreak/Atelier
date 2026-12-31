@@ -5,17 +5,20 @@ import { Rail } from "./Rail.tsx";
 export function AppShell({
   homeCurrent,
   inactiveTitle,
+  onGraph,
   header,
   children,
 }: {
   homeCurrent: boolean;
   inactiveTitle: string;
+  /** The rail's "Board graph". Without it that item is off, like the ones that aren't built. */
+  onGraph?: () => void;
   header: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="flex h-full min-w-[960px]">
-      <Rail homeCurrent={homeCurrent} inactiveTitle={inactiveTitle} />
+      <Rail current={homeCurrent ? "home" : null} inactiveTitle={inactiveTitle} {...(onGraph !== undefined ? { onGraph } : {})} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-3 bg-ground px-8">{header}</header>
         <main className="flex-1 overflow-auto px-8 pt-6 pb-12">

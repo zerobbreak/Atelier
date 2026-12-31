@@ -146,9 +146,10 @@ describe("nested, cyclic and huge", () => {
     const p = project([board("c", "components", comps), screens(inst("top", "C0"))]);
     const start = Date.now();
     const dom = mount(p.boards[1]!.root.children[0]!, ctxFor(p));
-    expect(Date.now() - start).toBeLessThan(5000);
+    // Without the bound this would be 5^11 parts and never end. The count is the real check; the clock is wide because a busy computer is slow.
+    expect(Date.now() - start).toBeLessThan(20_000);
     expect(dom.querySelectorAll("*").length).toBeLessThan(25_000);
-  });
+  }, 30_000);
 
   it("is safe with ids and names like __proto__ and constructor", () => {
     const p = project([

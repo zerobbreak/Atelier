@@ -50,7 +50,7 @@ const projectOf = (list: Board[] = boards): Project => makeProject({ boards: lis
 
 function mount(project = projectOf(), boardId = "scr") {
   const onFocusBoard = vi.fn();
-  const base = { project, account, boardId, issue: null as string | null, onSwitch: vi.fn(), onBack: vi.fn(), onFocusBoard };
+  const base = { project, account, boardId, issue: null as string | null, onSwitch: vi.fn(), onBack: vi.fn(), onGraph: vi.fn(), onFocusBoard };
   const view = render(<EditableWorkspace {...base} />);
   return { ...view, base, update: (next: Partial<typeof base>) => view.rerender(<EditableWorkspace {...base} {...next} />) };
 }
@@ -583,7 +583,11 @@ describe("controls that don't work yet", () => {
     expect(nav.getByRole("button", { name: "Boards and chat" })).toHaveAttribute("aria-current", "page");
     await userEvent.setup().click(nav.getByRole("button", { name: "Project home" }));
     expect(view.base.onBack).toHaveBeenCalledTimes(1);
-    for (const name of ["Board graph", "Skills", "Project brain", "Team run", "Design to code"]) {
+    // Board graph is live: it goes to the graph.
+    expect(nav.getByRole("button", { name: "Board graph" })).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(nav.getByRole("button", { name: "Board graph" }));
+    expect(view.base.onGraph).toHaveBeenCalledTimes(1);
+    for (const name of ["Skills", "Project brain", "Team run", "Design to code"]) {
       expect(nav.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
       expect(nav.getByRole("button", { name })).toHaveAttribute("title", "Coming soon");
     }

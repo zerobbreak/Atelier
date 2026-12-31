@@ -258,3 +258,46 @@ describe("reducer", () => {
     });
   });
 });
+
+describe("the board graph screen", () => {
+  const node = (id: string) => ({ id, type: "frame" as const, name: id, size: { w: "fill" as const, h: "hug" as const }, style: {}, children: [] });
+  const boardOf = (id: string) => ({ id, kind: "screens" as const, name: id, root: node("r-" + id), chatIds: [] });
+  const project = makeProject({ boards: [boardOf("b1"), boardOf("b2")] });
+  const base = { account, project, path: "C:\\p", issue: null as string | null };
+  const home: View = { screen: "home", ...base };
+  const canvas: View = { screen: "canvas", ...base, boardId: "b2" };
+  const graph = (boardId: string | null): View => ({ screen: "graph", ...base, boardId });
+
+  it("opens from Project home, or from a board (remembering which), and goes back to Project home", () => {
+    expect(reducer(at(home), { type: "open-graph" }).view).toEqual(graph(null));
+    const fromBoard = reducer(at(canvas), { type: "open-graph" });
+    expect(fromBoard.view).toEqual(graph("b2"));
+    expect(reducer(fromBoard, { type: "close-board" }).view).toEqual(home);
+  });
+
+  it("ignores open-graph on other screens", () => {
+    const picker = at({ screen: "picker", account });
+    expect(reducer(picker, { type: "open-graph" })).toBe(picker);
+    const there = at(graph(null));
+    expect(reducer(there, { type: "open-graph" })).toBe(there);
+  });
+
+  it("opens a board from the graph, with the one-off target for the workspace", () => {
+    const target = { selection: null, show: "requests" as const };
+    const opened = reducer(at(graph("b2")), { type: "open-board", boardId: "b1", target });
+    expect(opened.view).toEqual({ screen: "canvas", ...base, boardId: "b1", target });
+    expect(reducer(at(graph(null)), { type: "open-board", boardId: "nope" }).view).toEqual(graph(null));
+    // Without a target there is no key at all.
+    expect(reducer(at(graph(null)), { type: "open-board", boardId: "b1" }).view).toEqual({ screen: "canvas", ...base, boardId: "b1" });
+  });
+
+  it("counts as an open project: it follows the file on disk and applies edits", () => {
+    const changed = makeProject({ boards: [boardOf("b1")] });
+    const next = reducer(at(graph("b2")), { type: "project-changed", change: { path: "C:\\p", state: "ok", project: changed, seq: 1 } as never });
+    expect(next.view).toMatchObject({ screen: "graph", project: changed });
+    const edited = reducer(at(graph("b2")), { type: "project-edited", project: changed, path: "C:\\p" });
+    expect(edited.view).toMatchObject({ screen: "graph", project: changed });
+    const other = reducer(at(graph("b2")), { type: "project-edited", project: changed, path: "C:\\other" });
+    expect(other.view).toMatchObject({ screen: "graph", project });
+  });
+});

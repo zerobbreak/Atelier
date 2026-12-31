@@ -86,6 +86,7 @@ export function ProjectHome({
   issue,
   onSwitch,
   onOpenBoard,
+  onOpenGraph,
   onProjectUpdated,
 }: {
   project: Project;
@@ -95,6 +96,8 @@ export function ProjectHome({
   issue: string | null;
   onSwitch: () => void;
   onOpenBoard: (boardId: string) => void;
+  /** The rail's "Board graph". */
+  onOpenGraph: () => void;
   /** A save to this project's atelier.json finished; the saved project replaces the one on screen. */
   onProjectUpdated: (project: Project) => void;
 }) {
@@ -109,6 +112,7 @@ export function ProjectHome({
     <AppShell
       homeCurrent
       inactiveTitle="Coming soon"
+      onGraph={onOpenGraph}
       header={
         <>
           {/* Where you are, and the way back. "Projects" returns to the project list. */}

@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AuthStatus, EditResult } from "../../../shared/ipc.ts";
 import { ProjectHome } from "../screens/ProjectHome.tsx";
 import { ProjectPicker } from "../screens/ProjectPicker.tsx";
 import { SignIn } from "../screens/SignIn.tsx";
+import { BoardGraph } from "../graph/BoardGraph.tsx";
 import { SeqGate } from "../workspace/ordering.ts";
+import { EditSession } from "../workspace/useEditing.ts";
 import { Workspace } from "../workspace/Workspace.tsx";
 import { userMessage } from "../lib/userMessage.ts";
-import { initialState, reducer } from "./reducer.ts";
+import { initialState, isOpenProject, reducer } from "./reducer.ts";
 import type { AppAction } from "./reducer.ts";
 
 const failed = (err: unknown): AuthStatus => ({ state: "error", message: userMessage(err) });
@@ -33,9 +35,9 @@ export function App() {
     );
   }, []);
 
-  // While a project is open (home or canvas), follow its atelier.json. Keyed on the path alone, so going
-  // from home to a board keeps the same watch. A page reload ends the watch in main, so this runs again then.
-  const watchedPath = view.screen === "home" || view.screen === "canvas" ? view.path : null;
+  // While a project is open (home, a board or the graph), follow its atelier.json. Keyed on the path alone, so going
+  // from home to a board, or from a board to the graph, keeps the same watch. A page reload ends the watch in main, so this runs again then.
+  const watchedPath = isOpenProject(view) ? view.path : null;
   useEffect(() => {
     if (watchedPath === null) return;
     const path = watchedPath;
@@ -72,6 +74,10 @@ export function App() {
     dispatch({ type: "project-edited", project: result.project, path });
     return true;
   }, []);
+
+  // The edit queue of the open project. The workspace and the board graph share it, so a save that is still running when
+  // the screen changes stays first in line, an undo can't overtake it, and a failure is still said.
+  const session = useMemo(() => (watchedPath === null ? null : new EditSession(watchedPath, onEdited)), [watchedPath, onEdited]);
 
   const login = useCallback(async () => {
     if (loginInFlight.current) return;
@@ -160,6 +166,7 @@ export function App() {
           issue={view.issue}
           onSwitch={() => dispatch({ type: "switch-project" })}
           onOpenBoard={(boardId) => dispatch({ type: "open-board", boardId })}
+          onOpenGraph={() => dispatch({ type: "open-graph" })}
           onProjectUpdated={(project) => dispatch({ type: "project-updated", project, path: view.path })}
         />
       );
@@ -177,6 +184,24 @@ export function App() {
           onSwitch={() => dispatch({ type: "switch-project" })}
           onBack={() => dispatch({ type: "close-board" })}
           onFocusBoard={(boardId) => dispatch({ type: "focus-board", boardId })}
+          onGraph={() => dispatch({ type: "open-graph" })}
+          {...(session !== null ? { session } : {})}
+          {...(view.target !== undefined ? { target: view.target } : {})}
+        />
+      );
+      break;
+    case "graph":
+      body = (
+        <BoardGraph
+          project={view.project}
+          account={view.account}
+          path={view.path}
+          lastBoardId={view.boardId}
+          issue={view.issue}
+          session={session!}
+          onSwitch={() => dispatch({ type: "switch-project" })}
+          onHome={() => dispatch({ type: "close-board" })}
+          onOpenBoard={(boardId, target) => dispatch({ type: "open-board", boardId, ...(target !== undefined ? { target } : {}) })}
         />
       );
       break;

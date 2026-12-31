@@ -262,7 +262,9 @@ describe("picker to home", () => {
     // Rail: only Home is current
     const rail = screen.getByRole("navigation", { name: "Primary" });
     expect(within(rail).getByRole("button", { name: "Project home" })).toHaveAttribute("aria-current", "page");
-    for (const label of ["Board graph", "Boards and chat", "Skills", "Project brain", "Team run", "Design to code"]) {
+    // Board graph is live from Home; the others say they are coming.
+    expect(within(rail).getByRole("button", { name: "Board graph" })).not.toHaveAttribute("aria-disabled", "true");
+    for (const label of ["Boards and chat", "Skills", "Project brain", "Team run", "Design to code"]) {
       const item = within(rail).getByRole("button", { name: label });
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "Coming soon");
@@ -1531,5 +1533,140 @@ describe("boards", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "This board is no longer in the project" })).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Back to Harbor Studio" }));
     expect(await screen.findByText("No boards yet")).toBeInTheDocument();
+  });
+});
+
+describe("the board graph", () => {
+  const twoBoards = () => makeProject({ name: "Harbor Studio", boards: [boardOf("b1", "Marketing site"), boardOf("b2", "Checkout")] });
+  const goToGraph = async (mock: ReturnType<typeof installApi>, project = twoBoards()) => {
+    mock.setProject(project);
+    await openHarbor(mock, project);
+    await user().click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+  };
+  const newBoard = async (name: string) => {
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "New board" }));
+    await u.click(screen.getByRole("menuitem", { name: "New screens board" }));
+    const dialog = await screen.findByRole("dialog", { name: "New board" });
+    await u.type(within(dialog).getByLabelText("Name"), name);
+    await u.click(within(dialog).getByRole("button", { name: "Create board" }));
+  };
+
+  it("opens from Project home, keeps the one watch, and the rail goes back and forth", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await goToGraph(mock);
+    expect(mock.watch).toHaveBeenCalledTimes(1);
+    expect(mock.unwatch).not.toHaveBeenCalled();
+    const u = user();
+    const rail = () => within(screen.getByRole("navigation", { name: "Primary" }));
+    expect(rail().getByRole("button", { name: "Board graph" })).toHaveAttribute("aria-current", "page");
+    // "Boards and chat" opens the first board when none was open before.
+    await u.click(rail().getByRole("button", { name: "Boards and chat" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Marketing site" })).toBeInTheDocument();
+    await u.click(rail().getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+    await u.click(rail().getByRole("button", { name: "Project home" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Harbor Studio" })).toBeInTheDocument();
+    expect(mock.watch).toHaveBeenCalledTimes(1);
+    expect(mock.unwatch).not.toHaveBeenCalled();
+  });
+
+  it("opens a board from its card and comes back to the same open tabs", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    await goToGraph(mock);
+    const u = user();
+    const surface = within(screen.getByTestId("graph-surface"));
+    fireEvent.click(surface.getByRole("button", { name: /^Checkout, / }));
+    await u.click(within(screen.getByRole("complementary", { name: "Board inspector" })).getByRole("button", { name: "Open board" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Checkout" })).toBeInTheDocument();
+    // A second tab, then the graph, then back by "Boards and chat": both tabs are still there.
+    await u.click(screen.getByRole("button", { name: /All boards/ }));
+    await u.click(await screen.findByRole("option", { name: /Marketing site/ }));
+    const tabsOf = () => within(screen.getByRole("tablist", { name: "Open boards" })).getAllByRole("tab");
+    await waitFor(() => expect(tabsOf()).toHaveLength(2));
+    await u.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+    await u.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Boards and chat" }));
+    await screen.findByRole("tablist", { name: "Open boards" });
+    expect(tabsOf()).toHaveLength(2);
+    expect(tabsOf().find((t) => /Marketing site/.test(t.textContent ?? ""))).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("a save that is still running when the workspace goes away is kept first in line: the undo waits, the result lands on the graph", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    mock.setProject(twoBoards());
+    await openHarbor(mock, twoBoards());
+    await user().click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    const real = mock.edit.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let saved = false;
+    mock.edit.mockImplementationOnce(async (input) => {
+      await held;
+      const result = await real(input);
+      saved = true;
+      return result;
+    });
+    const undoSawSave: boolean[] = [];
+    const realUndo = mock.undo.getMockImplementation()!;
+    mock.undo.mockImplementation(async (...args) => {
+      undoSawSave.push(saved);
+      return realUndo(...args);
+    });
+    await newBoard("Brand new");
+    expect(mock.edit).toHaveBeenCalledTimes(1);
+    // Leave the workspace while the save is still running.
+    await user().click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await act(async () => undefined);
+    expect(mock.undo).not.toHaveBeenCalled();
+    await act(async () => release());
+    await waitFor(() => expect(mock.undo).toHaveBeenCalledTimes(1));
+    expect(undoSawSave).toEqual([true]);
+    // The undone result is what is on screen: the new board is not there.
+    await waitFor(() => expect(within(screen.getByTestId("graph-surface")).queryByRole("button", { name: /^Brand new, / })).not.toBeInTheDocument());
+    expect(within(screen.getByTestId("graph-surface")).getByRole("button", { name: /^Checkout, / })).toBeInTheDocument();
+  });
+
+  it("saves a nudge that was still waiting when the person left for the graph", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    mock.setProject(twoBoards());
+    await openHarbor(mock, twoBoards());
+    await user().click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    const artboard = document.querySelector('[data-node-id="b1-a"]');
+    expect(artboard).not.toBeNull();
+    fireEvent.click(artboard!);
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(mock.edit).not.toHaveBeenCalled();
+    await user().click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+    await waitFor(() => expect(mock.edit).toHaveBeenCalledTimes(1));
+    expect(mock.edit.mock.calls[0]![0].edit.type).toBe("board");
+  });
+
+  it("says a failed save on the graph when the workspace that sent it is gone", async () => {
+    const mock = installApi({ recent: [harborRecent] });
+    render(<App />);
+    mock.setProject(twoBoards());
+    await openHarbor(mock, twoBoards());
+    await user().click(screen.getByRole("button", { name: /Marketing site/ }));
+    await screen.findByRole("heading", { level: 1, name: "Marketing site" });
+    let fail!: () => void;
+    const held = new Promise<void>((_, reject) => (fail = () => reject(ipcError("projects:edit", "UserFacingError", "That didn't save. Try again."))));
+    mock.edit.mockImplementationOnce(() => held as never);
+    await newBoard("Never saved");
+    await user().click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Board graph" }));
+    await screen.findByRole("complementary", { name: "Board inspector" });
+    await act(async () => fail());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn't save. Try again.");
+    expect(within(screen.getByTestId("graph-surface")).queryByRole("button", { name: /^Never saved, / })).not.toBeInTheDocument();
   });
 });

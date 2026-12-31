@@ -4,7 +4,7 @@ import type { BoardFlowReport } from "@atelier/schema";
 import { artboardOfRow, artboardsOf, buildComponentIndex, buildPrompt, checkFlows, findNode, flowCountsLine, handoffRows, handoffSummary, instancesByComponent, packageFor, walkNodes } from "@atelier/schema";
 import type { HandoffRow } from "@atelier/schema";
 import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
-import type { Account } from "../app/reducer.ts";
+import type { Account, OpenTarget } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
 import { Rail } from "../components/Rail.tsx";
 import { btnSecondary } from "../components/ui.ts";
@@ -20,6 +20,7 @@ import { domIdOf, isEmptyRoot, labelFor, locate, selectionFor } from "../canvas/
 import { PROMPT_BAR_RESERVE_PX } from "../canvas/view.ts";
 import type { Selection } from "../canvas/selection.ts";
 import { AllBoardsMenu } from "./AllBoardsMenu.tsx";
+import { countOf } from "./boardCount.ts";
 import { AssetsPanel } from "./AssetsPanel.tsx";
 import { CanvasToolbar, Segmented } from "./CanvasToolbar.tsx";
 import { WorkspaceHeader } from "./Header.tsx";
@@ -58,6 +59,7 @@ import { freshNodeId, insertProblem, pinUnplaced, planIntent } from "./gestureOp
 import { NewBoardDialog } from "./NewBoardDialog.tsx";
 import { deleteOps, duplicateOps, parentOf } from "./nodeOps.ts";
 import { EditRefused, selectionForId, useEditing } from "./useEditing.ts";
+import type { EditSession } from "./useEditing.ts";
 import type { CommitOutcome } from "./inputs.tsx";
 import { anyPickedUp, boardWithSuggestions, groupByPart, headerCounts, layerMarks, onBoard, onPart, pendingSuggestions, requestsLabel, starterChips, suggestionsLabel } from "./agentView.ts";
 import { BrokenAgentNotice, PromptBar } from "./PromptBar.tsx";
@@ -78,10 +80,6 @@ import { RecentEdits } from "./RecentEdits.tsx";
 import { useAppliedNotices } from "./useAppliedNotices.ts";
 
 const kindLabel = (kind: string) => (kind === "" ? "" : kind.charAt(0).toUpperCase() + kind.slice(1));
-
-function countOf(board: Board): number {
-  return isEmptyRoot(board.root) ? 0 : artboardsOf(board).length;
-}
 
 function modelFor(board: Board | undefined, selection: Selection | null, asFlow: boolean): (PaneModel & { layerCount: number }) | null {
   if (board === undefined) return null;
@@ -114,6 +112,9 @@ export function Workspace({
   onBack,
   onFocusBoard,
 }: {
+  onGraph,
+  session,
+  target,
   project: Project;
   account: Account;
   /** The focused board, as the app knows it. */
@@ -133,6 +134,12 @@ export function Workspace({
   /** The focused board changed here; the app keeps it as the screen's current board. */
   onFocusBoard: (boardId: string) => void;
 }) {
+  /** The rail's "Board graph". */
+  onGraph?: () => void;
+  /** The app's edit queue for this project, shared with the board graph (so a save that is running isn't lost when the screen changes). */
+  session?: EditSession;
+  /** Where to land when this opens from the graph or from search: a part to select, or the list of suggestions or requests. Taken once. */
+  target?: OpenTarget;
   const { state, dispatch, focusedId, viewportStore } = useWorkspace(project, boardId);
   const [theme, setTheme] = useState<Theme>("light");
   const [lost, setLost] = useState(false);
@@ -363,6 +370,7 @@ export function Workspace({
     path,
     project,
     onSaved: onEdited,
+    ...(session !== undefined ? { session } : {}),
     onSelect: (id, selection) => select(id, selection),
     onCreated: (id) => dispatch({ type: "open-board", boardId: id }),
     onAgentState: agent.applyState,
@@ -1281,12 +1289,24 @@ export function Workspace({
   };
 
   // ---- the board is gone from the project ----
+  // Opened from the graph or from search with somewhere to go: it is taken once, as this opens.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || target === undefined) return;
+    landed.current = true;
+    if (target.selection !== null) goTo({ key: "landing", kind: "layer", name: "", where: "", boardId, selection: target.selection });
+    if (target.show === "suggestions") showSuggestions();
+    else if (target.show === "requests") showRequests();
+    // Only the first render's target counts: later renders must not move the person again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (board0 === undefined) {
     // Another open tab is still there: the tabs are being tidied this very moment, so show nothing for one frame.
     if (project.boards.some((b) => state.tabs.includes(b.id))) return null;
     return (
       <div className="flex h-full">
-        <Rail variant="workspace" homeCurrent={false} inactiveTitle="Coming soon" onHome={onBack} />
+        <Rail variant="workspace" current="boards" inactiveTitle="Coming soon" onHome={onBack} {...(onGraph !== undefined ? { onGraph } : {})} />
         <div className="flex min-w-0 flex-1 flex-col">
           <WorkspaceHeader
             projectName={project.name}
@@ -1628,7 +1648,7 @@ export function Workspace({
 
   return (
     <div className="flex h-full overflow-hidden">
-      <Rail variant="workspace" homeCurrent={false} inactiveTitle="Coming soon" onHome={onBack} />
+      <Rail variant="workspace" current="boards" inactiveTitle="Coming soon" onHome={onBack} {...(onGraph !== undefined ? { onGraph } : {})} />
       <div className="flex min-w-0 flex-1 flex-col">
         <WorkspaceHeader
           projectName={project.name}
