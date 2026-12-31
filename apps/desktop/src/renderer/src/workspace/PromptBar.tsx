@@ -8,9 +8,9 @@ import { RequestList } from "./RequestList.tsx";
 /** Below this pane height the starter chips go first: the bar must never cover the canvas's controls. */
 export const CHIPS_MIN_PANE_HEIGHT = 520;
 
-export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string } | { kind: "step"; name: string };
+export type PromptScope = { kind: "selection"; name: string } | { kind: "board"; name: string } | { kind: "cluster"; name: string } | { kind: "step"; name: string } | { kind: "row"; name: string };
 
-const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : scope.kind === "step" ? "Step" : "Board");
+const scopeWord = (scope: PromptScope): string => (scope.kind === "selection" ? "Selection" : scope.kind === "cluster" ? "Cluster" : scope.kind === "step" ? "Step" : scope.kind === "row" ? "Row" : "Board");
 
 const NOTE = "Agents suggest. You decide what is applied.";
 const chip =
@@ -153,7 +153,7 @@ export function PromptBar({
             {onRemoveScope ? (
               <button
                 type="button"
-                aria-label="Remove the selection from this request"
+                aria-label={scope.kind === "row" ? "Remove the row from this request" : "Remove the selection from this request"}
                 title="Ask about the whole board instead"
                 onClick={onRemoveScope}
                 className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted hover:text-ink"

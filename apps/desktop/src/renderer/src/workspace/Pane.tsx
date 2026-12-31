@@ -8,6 +8,7 @@ import { CanvasSurface } from "../canvas/CanvasSurface.tsx";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
 import { changedArrows } from "../canvas/flowCanvas.ts";
 import type { ArrowPick, FlowCanvas } from "../canvas/flowCanvas.ts";
+import type { HandoffCanvas } from "../canvas/handoffCanvas.ts";
 import type { InsertKind, Intent } from "../canvas/intents.ts";
 import type { MeasuredSize } from "../canvas/Outline.tsx";
 import type { RenderContext } from "../canvas/render/index.ts";
@@ -81,6 +82,7 @@ export function Pane({
   onAddCluster,
   flow = null,
   onTurnOnFlow,
+  handoff = null,
 }: {
   index: 0 | 1;
   model: PaneModel;
@@ -133,6 +135,8 @@ export function Pane({
   flow?: FlowPane | null;
   /** A Flows board shown as the ordinary canvas: the quiet line "Draw arrows between steps" turns the flow view on. */
   onTurnOnFlow?: (boardId: string) => void;
+  /** A Handoff board: its status panel, drawn above the board's own artboards (which stay as editable as on any board). */
+  handoff?: HandoffCanvas | null;
 }) {
   const { board, artboards, empty, located } = model;
   const title = boardTitle(board);
@@ -255,7 +259,7 @@ export function Pane({
             </button>
           </div>
         </div>
-      ) : empty ? (
+      ) : empty && handoff === null ? (
         <div className="flex flex-1 items-center justify-center bg-ground p-8">
           <div className="flex max-w-[44ch] flex-col items-center text-center">
             <p className="text-[16px] font-semibold">There's nothing on this board yet</p>
@@ -286,6 +290,7 @@ export function Pane({
           focusMode={focusMode}
           holdArrows={flowCanvas === null && !previewing && located !== null && located.ancestors.length === 0}
           flow={flowCanvas}
+          panel={handoff}
           tool={editable ? tool : "move"}
           {...(editable ? { onIntent: intent, onRefuse, onInserted: inserted } : {})}
           {...(counts !== undefined ? { counts } : {})}
@@ -307,6 +312,17 @@ export function Pane({
         >
           <FrameToolIcon size={14} />
           Add step
+        </button>
+      ) : null}
+      {empty && handoff !== null && !previewing ? (
+        <button
+          type="button"
+          data-testid="handoff-add-frame"
+          onClick={() => onAddFrame(boardId)}
+          className="absolute bottom-24 left-3 z-30 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-muted shadow-float hover:bg-ground hover:text-ink"
+        >
+          <FrameToolIcon size={14} />
+          Add a frame
         </button>
       ) : null}
       {flowCanvas === null && !empty && board.kind === "flow" && onTurnOnFlow ? (

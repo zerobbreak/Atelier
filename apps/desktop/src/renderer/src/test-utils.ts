@@ -540,3 +540,60 @@ export function makeFlowProject(): Project {
   };
   return makeProject({ boards: [screens, flows] });
 }
+
+// ---- a project with a Handoff board, for the handoff panel's tests ----
+
+/**
+ * Screens (three with content, one empty), a Components board with one component, tokens, a code path for the component,
+ * a project rule, and a Handoff board with two artboards of its own at saved places. Names are plain words of our own.
+ */
+export function makeHandoffProject(): Project {
+  const text = (id: string, words: string, style: Node["style"] = {}): Node => ({ id, type: "text", name: id, text: words, size: { w: "hug", h: "hug" }, style, children: [] });
+  const screenFrame = (id: string, name: string, children: Node[]): Node => frameNode(id, name, children, { w: 390, h: 844 });
+  const instance = (id: string, ref: string): Node => ({ id, type: "component", name: id, component: { ref }, size: { w: "hug", h: "hug" }, style: {}, children: [] });
+  const screens: Board = {
+    id: "screens",
+    kind: "screens",
+    name: "Screens",
+    chatIds: [],
+    root: frameNode("screens-root", "Screens", [
+      screenFrame("sign-in", "Sign in", [text("sign-in-title", "Welcome back", { color: "color.ink", font: "type.body" })]),
+      screenFrame("basket", "Basket", [text("basket-title", "Your basket")]),
+      screenFrame("pay", "Pay", [text("pay-title", "Pay now", { color: "color.ink" }), instance("pay-button", "Button / Primary")]),
+      screenFrame("blank", "Blank screen", []),
+    ]),
+  };
+  const components: Board = {
+    id: "components",
+    kind: "components",
+    name: "Components",
+    chatIds: [],
+    root: frameNode("components-root", "Components", [frameNode("button", "Button / Primary", [text("button-label", "Label", { color: "color.ink" })], { w: 200, h: 48 })]),
+  };
+  const handoff: Board = {
+    id: "handoff",
+    kind: "handoff",
+    name: "Handoff",
+    chatIds: [],
+    root: frameNode("handoff-root", "Handoff", [
+      frameNode("own-a", "Notes", [text("own-a-text", "Read me first")], { w: 300, h: 200 }),
+      frameNode("own-b", "Checklist", [text("own-b-text", "Before you build")], { w: 300, h: 200 }),
+    ]),
+    layout: { "own-a": { x: 0, y: 0 }, "own-b": { x: 500, y: 0 } },
+  };
+  const base = makeProject().brain;
+  return makeProject({
+    boards: [screens, components, handoff],
+    brain: {
+      ...base,
+      rules: ["Keep every screen plain."],
+      tokens: {
+        color: { ink: { light: "#111111", dark: "#eeeeee" } },
+        space: { "4": 16 },
+        radius: { card: 12 },
+        type: { body: { family: "Inter, sans-serif", size: 14, weight: 400, lineHeight: 20 } },
+      },
+      componentMap: [{ designComponent: "Button / Primary", codePath: "src/ui/Button.tsx", exportName: "Button", propMap: {} }],
+    },
+  });
+}

@@ -90,7 +90,12 @@ export function boardWithSuggestions(project: Project, list: readonly AgentSugge
 }
 
 /** Up to three starting points for the text field, by what is selected. They only fill the field in. */
-export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string, researchPart?: "cluster" | "note" | "step" | "arrow" | null, arrow?: string): string[] {
+export function starterChips(node: Pick<Node, "type"> | null, isArtboard: boolean, boardKind?: string, researchPart?: "cluster" | "note" | "step" | "arrow" | "row" | null, arrow?: string): string[] {
+  if (boardKind === "handoff") {
+    // A row of the status table is one screen of a Screens board; with nothing chosen the request is about the whole table.
+    if (researchPart === "row") return ["Is it ready to build?", "List what is missing", "Suggest clearer names"];
+    if (node === null) return ["Find empty screens", "Check screen names", "Look for missing states"];
+  }
   if (boardKind === "flow") {
     if (researchPart === "step") return ["Suggest what comes next", "Check this step's screen", "Suggest a clearer name"];
     // A request can point at a part but not at an arrow, so its words say which one.

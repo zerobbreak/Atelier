@@ -301,6 +301,8 @@ export function useGestures(args: GestureArgs): Gestures {
     const a = latest.current;
     if (!a.onIntent || a.handMode || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (!(event.target instanceof Element) || event.target.closest(".react-flow__attribution")) return;
+    // The Handoff panel is not a part of the board: nothing is drawn, moved or chosen by a press on it.
+    if (event.target.closest("[data-handoff-panel]")) return;
     const target = event.target;
 
     if (a.tool === "frame" || a.tool === "shape" || a.tool === "text") {

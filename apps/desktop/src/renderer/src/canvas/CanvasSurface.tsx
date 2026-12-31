@@ -4,6 +4,7 @@ import { ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@x
 import { findNode } from "@atelier/schema";
 import type { Board, Node } from "@atelier/schema";
 import { freshNodeId } from "../workspace/gestureOps.ts";
+import { PANEL_W } from "../workspace/handoffView.ts";
 import { readText } from "../workspace/fieldOps.ts";
 import { BODY_ATTR, LABEL_ATTR, nodeTypes } from "./ArtboardNode.tsx";
 import type { ArtboardFlowNode } from "./ArtboardNode.tsx";
@@ -11,6 +12,10 @@ import { ARROW_ATTR, FLOW_ATTR, flowNodeTypes } from "./FlowNode.tsx";
 import type { FlowBoxNode, LegendNode } from "./FlowNode.tsx";
 import { stackFlows } from "./flowCanvas.ts";
 import type { FlowCanvas } from "./flowCanvas.ts";
+import { PANEL_NODE_ID, panelPlace } from "./handoffCanvas.ts";
+import type { HandoffCanvas } from "./handoffCanvas.ts";
+import { PANEL_ATTR, handoffNodeTypes } from "./HandoffPanel.tsx";
+import type { HandoffNode } from "./HandoffPanel.tsx";
 import { CanvasBus, CanvasBusContext, findRenderedElement } from "./bus.ts";
 import { AgentLayer } from "./AgentLayer.tsx";
 import type { AgentCanvas } from "./AgentLayer.tsx";
@@ -51,6 +56,8 @@ export type CanvasController = {
   editText: (nodeId: string, isNew?: boolean) => void;
   /** Where each artboard is drawn now, by artboard position (canvas units). */
   placements: () => Placement[];
+  /** Pans, only when it is off screen, so the Handoff status panel comes into view. The zoom never changes. */
+  revealPanel: () => void;
   /** A drag from the Assets panel is over the canvas: show where it would go (null hides it). */
   previewDrop: (spot: PointerSpot | null, spec: DropSpec) => void;
   /** The drag ended: add the part where the pointer is. False when the pointer is not over a frame. */
@@ -99,6 +106,11 @@ type SurfaceProps = {
    * keys, hand tool, reveal, outline, agent marks), but nothing is drawn, moved or typed on it.
    */
   flow?: FlowCanvas | null;
+  /**
+   * The Handoff board's status panel: one more node above the board's own artboards, which keep their places and stay as
+   * editable as on any board. Pressing, drawing or dragging on the panel never makes, moves or selects a part.
+   */
+  panel?: HandoffCanvas | null;
 };
 
 const DOT = "#e4e0d5";
@@ -161,6 +173,7 @@ function Surface({
   askReason,
   counts,
   flow = null,
+  panel = null,
 }: SurfaceProps) {
   const bus = useMemo(() => new CanvasBus(), []);
   const surface = useRef<HTMLDivElement>(null);
@@ -253,9 +266,8 @@ function Surface({
     return out;
   }, [flow, stacked, chooseStep, handMode]);
 
-  const nodes = useMemo<ArtboardFlowNode[]>(
-    () =>
-      (flow ? [] : artboards).map((node, index) => ({
+  const nodes = useMemo<(ArtboardFlowNode | HandoffNode)[]>(() => {
+    const own: (ArtboardFlowNode | HandoffNode)[] = (flow ? [] : artboards).map((node, index): ArtboardFlowNode => ({
         id: flowNodeId(index, String(node.id)),
         type: "artboard",
         // An artboard being dragged shows at its new place; nothing is saved until the drop.
@@ -268,9 +280,26 @@ function Surface({
         selectable: false,
         connectable: false,
         focusable: false,
-      })),
-    [flow, artboards, positions, ctx, movingArtboard, counts],
-  );
+      }));
+    if (panel && !flow) {
+      // Level with the artboards and above them, where they are saved: the artboards themselves are not moved.
+      const place = panelPlace(positions, artboards.length, panel.rows.length);
+      own.unshift({
+        id: PANEL_NODE_ID,
+        type: "handoff",
+        position: { x: place.x, y: place.y },
+        width: PANEL_W,
+        height: place.height,
+        data: { panel, interactive: !handMode },
+        style: { pointerEvents: "all" },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        focusable: false,
+      });
+    }
+    return own;
+  }, [flow, artboards, positions, ctx, movingArtboard, counts, panel, handMode]);
 
   // ---- the text editor ----
   const [editTarget, setEditTarget] = useState<TextTarget | null>(null);
@@ -354,6 +383,8 @@ function Surface({
     const dragged = moved(event);
     pressed.current = null;
     if (handMode) return; // the hand only moves the view
+    // The Handoff panel has its own rows and buttons: a click there never selects, clears or draws on the board.
+    if (event.target instanceof Element && event.target.closest(`[${PANEL_ATTR}]`)) return;
     if (flow && dragged) return; // a pan or a drawn arrow is not a click
     if (flow && tool === "frame" && flow.onAddStep) {
       // The Frame tool adds a step to the flow that was clicked (or, off every flow, lets the workspace choose).
@@ -467,6 +498,17 @@ function Surface({
       },
       editText: (nodeId, isNew = false) => setWantedEdit({ nodeId, isNew }),
       placements: () => positionsRef.current,
+      revealPanel: () => {
+        const box = surface.current?.getBoundingClientRect();
+        const el = surface.current?.querySelector(`[${PANEL_ATTR}]`);
+        if (!box || !el) return;
+        const rect = el.getBoundingClientRect();
+        const delta = revealDelta({ x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height }, { w: box.width, h: box.height }, 40, 0);
+        if (delta.x === 0 && delta.y === 0) return;
+        setAuto(false);
+        const v = getViewport();
+        void setViewport({ x: v.x + delta.x, y: v.y + delta.y, zoom: v.zoom }, { duration: duration.current });
+      },
       previewDrop: (spot, spec) => gesturesRef.current.previewDrop(spot, spec),
       commitDrop: (spot, spec) => gesturesRef.current.commitDrop(spot, spec),
     });
@@ -558,9 +600,9 @@ function Surface({
           onDoubleClick={onDoubleClick}
           onKeyDown={onKeyDown}
         >
-          <ReactFlow<ArtboardFlowNode | FlowBoxNode | LegendNode>
+          <ReactFlow<ArtboardFlowNode | HandoffNode | FlowBoxNode | LegendNode>
             nodes={flow ? flowNodes : nodes}
-            nodeTypes={flow ? flowNodeTypes : nodeTypes}
+            nodeTypes={flow ? flowNodeTypes : panel ? handoffNodeTypes : nodeTypes}
             onNodesChange={onNodesChange}
             nodesDraggable={false}
             nodesConnectable={false}

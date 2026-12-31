@@ -61,6 +61,13 @@ export type LayersPanelProps = {
   footerNote?: string | null;
   /** A Flows board in its flow view: the panel says steps and flows, and its last line is this ("8 steps · 2 flows"). */
   flowCounts?: string | null;
+  /**
+   * A Handoff board: a computed group above the board's own layers (one row per screen of the project). It is not made
+   * of layers, so nothing in it can be renamed, moved or deleted.
+   */
+  statusGroup?: ReactNode;
+  /** The line the status group adds to the footer ("12 screens"). */
+  statusCount?: string | null;
 };
 
 export { ROW_HEIGHT };
@@ -93,7 +100,7 @@ const domId = (treeId: string, key: string) => `${treeId}-${key.replace(/[^\w-]/
 type DragView = { key: string; nodeId: string; label: string; x: number; y: number; drop: RowDrop | null; problem: string | null };
 type DragState = { row: TreeRow; startX: number; startY: number; started: boolean };
 
-export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse, footerNote, flowCounts = null }: LayersPanelProps) {
+export function LayersPanel({ board, artboards, located, onSelect, onReveal, marks, onMove, onRename, onRefuse, footerNote, flowCounts = null, statusGroup = null, statusCount = null }: LayersPanelProps) {
   const treeId = useId();
   const boardName = board.name.trim() === "" ? "this board" : board.name;
   const [query, setQuery] = useState("");
@@ -519,6 +526,7 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {statusGroup}
       <div className="flex shrink-0 items-center gap-2 px-3 py-2">
         <label className="atelier-field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control border border-line bg-ground px-2 text-[13px] text-ink-muted">
           <SearchIcon className="shrink-0" />
@@ -593,6 +601,7 @@ export function LayersPanel({ board, artboards, located, onSelect, onReveal, mar
           </span>
         ) : null}
         {footerNote ? <span data-testid="layers-footer-note">{footerNote}</span> : null}
+        {statusCount !== null ? <span data-testid="handoff-count">{statusCount}</span> : null}
         {flowCounts !== null ? (
           <span data-testid="flow-counts">{flowCounts}</span>
         ) : (

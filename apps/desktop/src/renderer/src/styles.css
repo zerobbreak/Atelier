@@ -146,6 +146,8 @@ body {
 /* The panes can be wider than the window in split view: that scrollbar stays visible, thin, because the canvas takes the wheel. */
 .atelier-thin-scrollbar {
   scrollbar-width: thin;
+  /* Named colours: with a dark system theme the track would otherwise be drawn black on the canvas. */
+  scrollbar-color: #b9b3a4 transparent;
 }
 
 /* Drawing with the Frame, Shape or Text tool: the cursor is a crosshair everywhere on the canvas. */
@@ -178,4 +180,13 @@ body {
 .atelier-arrow:focus-visible .atelier-arrow-line {
   stroke-width: 3.2px;
   filter: drop-shadow(0 0 2px #b84a22);
+}
+
+/* The Handoff board's status panel: drawing tools never act on it, so it keeps the ordinary cursor, and its table text can be selected. */
+.atelier-draw [data-handoff-panel],
+.atelier-draw [data-handoff-panel] * {
+  cursor: default !important;
+}
+.atelier-draw [data-handoff-panel] [role="row"] {
+  cursor: pointer !important;
 }

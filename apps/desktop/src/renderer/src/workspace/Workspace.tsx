@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardKind, ComponentInfo, ComponentInstance, Project, Theme } from "@atelier/schema";
 import type { BoardFlowReport } from "@atelier/schema";
-import { artboardsOf, buildComponentIndex, checkFlows, findNode, flowCountsLine, instancesByComponent, walkNodes } from "@atelier/schema";
+import { artboardOfRow, artboardsOf, buildComponentIndex, buildPrompt, checkFlows, findNode, flowCountsLine, handoffRows, handoffSummary, instancesByComponent, packageFor, walkNodes } from "@atelier/schema";
+import type { HandoffRow } from "@atelier/schema";
 import type { AgentActivityInfo, AgentSuggestionInfo, EditResult } from "../../../shared/ipc.ts";
 import type { Account } from "../app/reducer.ts";
 import { FocusHeading } from "../components/FocusHeading.tsx";
@@ -9,6 +10,7 @@ import { Rail } from "../components/Rail.tsx";
 import { btnSecondary } from "../components/ui.ts";
 import type { CanvasController, CanvasViewport } from "../canvas/CanvasSurface.tsx";
 import type { AgentCanvas } from "../canvas/AgentLayer.tsx";
+import type { HandoffCanvas } from "../canvas/handoffCanvas.ts";
 import { IssueBanner } from "../canvas/IssueBanner.tsx";
 import type { DropSpec, InsertKind, Intent, PointerSpot } from "../canvas/intents.ts";
 import type { Measured } from "../canvas/inspect.ts";
@@ -68,6 +70,10 @@ import { activityOf, agentPartKeys, appliedMarks, editsOnPart, emptySeen, loadSe
 import type { SeenAt } from "./activityView.ts";
 import { AppliedNotice } from "./AppliedNotice.tsx";
 import { HistoryWindow } from "./HistoryWindow.tsx";
+import { HandoffInspector } from "./HandoffInspector.tsx";
+import { HandoffStatusGroup } from "./HandoffStatusGroup.tsx";
+import { PromptDialog } from "./PromptDialog.tsx";
+import { COPIED, copyText, editsOnScreen, idsInScreen } from "./handoffView.ts";
 import { RecentEdits } from "./RecentEdits.tsx";
 import { useAppliedNotices } from "./useAppliedNotices.ts";
 
@@ -151,6 +157,13 @@ export function Workspace({
   const [flowOn, setFlowOn] = useState<ReadonlySet<string>>(() => new Set());
   // The arrow that is selected: by board and id, so it follows the file (an arrow that is gone selects nothing).
   const [arrowSel, setArrowSel] = useState<{ boardId: string; id: string; index: number | null } | null>(null);
+  // The Handoff board: the row of its status table that is chosen (by the handoff board and the row's key), the last word the
+  // copy button said, the prompt window, and a request to bring a row into view. A view only: none of it is saved.
+  const [handoffSel, setHandoffSel] = useState<{ boardId: string; key: string } | null>(null);
+  const [handoffNote, setHandoffNote] = useState<{ key: string; text: string } | null>(null);
+  const [promptDialog, setPromptDialog] = useState<{ refused: boolean } | null>(null);
+  const [handoffReveal, setHandoffReveal] = useState<{ key: string; n: number } | null>(null);
+  const revealCount = useRef(0);
   const [quotesOnly, setQuotesOnly] = useState<ReadonlySet<string>>(() => new Set());
   const setQuotes = useCallback((id: string, on: boolean) => {
     setQuotesOnly((before) => {
@@ -251,6 +264,72 @@ export function Workspace({
   const usage = useMemo(() => instancesByComponent(project, components), [project, components]);
   const usageOf = useCallback((component: ComponentInfo): readonly ComponentInstance[] => usage.get(component) ?? [], [usage]);
 
+  // ---- the Handoff board: a panel worked out from the project's screens ----
+  const anyHandoff = board0?.kind === "handoff" || board1?.kind === "handoff";
+  const handoffAll = useMemo(() => (anyHandoff ? handoffRows(project) : []), [project, anyHandoff]);
+  const handoffTotals = useMemo(() => handoffSummary(handoffAll), [handoffAll]);
+  const handoffByKey = useMemo(() => {
+    const map = new Map<string, HandoffRow>();
+    for (const row of handoffAll) map.set(row.key, row);
+    return map;
+  }, [handoffAll]);
+  const handoffRow = handoffSel === null ? null : (handoffByKey.get(handoffSel.key) ?? null);
+  const handoffPack = useMemo(() => (handoffRow === null ? null : packageFor(project, handoffRow, components)), [project, handoffRow, components]);
+  const handoffPrompt = useMemo(
+    () => (handoffRow === null || handoffPack === null || !handoffPack.found ? null : buildPrompt(project, handoffRow, components)),
+    [project, handoffRow, handoffPack, components],
+  );
+  // A row that is not there any more (or a board that is not shown) selects nothing, and the prompt window closes with it.
+  useEffect(() => {
+    if (handoffSel === null) return;
+    const shown = (board0?.id === handoffSel.boardId && board0.kind === "handoff") || (board1?.id === handoffSel.boardId && board1.kind === "handoff");
+    if (!shown || !handoffByKey.has(handoffSel.key)) setHandoffSel(null);
+  }, [handoffSel, handoffByKey, board0, board1]);
+  useEffect(() => {
+    if (handoffRow === null && promptDialog !== null) setPromptDialog(null);
+  }, [handoffRow, promptDialog]);
+  useEffect(() => {
+    if (handoffNote === null) return;
+    const timer = setTimeout(() => setHandoffNote(null), 3000);
+    return () => clearTimeout(timer);
+  }, [handoffNote]);
+  // What the panel's buttons do is read from here when pressed, so the panels keep their identity between renders.
+  const rowActs = useRef<{ select: (boardId: string, key: string, fromLayers: boolean) => void; preview: () => void; copy: () => void; open: () => void }>({
+    select: () => undefined,
+    preview: () => undefined,
+    copy: () => undefined,
+    open: () => undefined,
+  });
+  const onRowSelect = useCallback((boardId: string, key: string) => rowActs.current.select(boardId, key, false), []);
+  const onRowPreview = useCallback(() => rowActs.current.preview(), []);
+  const onRowCopy = useCallback(() => rowActs.current.copy(), []);
+  const handoffCut = handoffPrompt?.cut ?? false;
+  const handoffFull = handoffPrompt?.fullLength ?? 0;
+  const handoffHasPrompt = handoffPrompt !== null;
+  const handoffNoteText = handoffNote !== null && handoffSel !== null && handoffNote.key === handoffSel.key ? handoffNote.text : null;
+  const makeHandoff = (board: Board | undefined): HandoffCanvas | null => {
+    if (board === undefined || board.kind !== "handoff") return null;
+    const key = handoffSel !== null && handoffSel.boardId === board.id ? handoffSel.key : null;
+    return {
+      rows: handoffAll,
+      summary: handoffTotals,
+      selectedKey: key,
+      onSelect: (rowKey) => onRowSelect(board.id, rowKey),
+      pack: key === null ? null : handoffPack,
+      prompt: key === null || !handoffHasPrompt ? null : { cut: handoffCut, fullLength: handoffFull },
+      note: key === null ? null : handoffNoteText,
+      onPreview: onRowPreview,
+      onCopy: onRowCopy,
+      reveal: key !== null && handoffReveal !== null && handoffReveal.key === key ? handoffReveal : null,
+    };
+  };
+  const handoffDeps = [handoffAll, handoffTotals, handoffSel, handoffPack, handoffHasPrompt, handoffCut, handoffFull, handoffNoteText, handoffReveal];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const handoff0 = useMemo(() => makeHandoff(board0), [board0?.id, board0?.kind, ...handoffDeps]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const handoff1 = useMemo(() => makeHandoff(board1), [board1?.id, board1?.kind, ...handoffDeps]);
+  const handoffPanes = [handoff0, handoff1] as const;
+
   // A selected node that a change to the file removed: clear it and say so.
   useEffect(() => {
     for (const [model, selection] of [
@@ -267,6 +346,8 @@ export function Workspace({
   const select = useCallback(
     (id: string, selection: Selection | null, fromPanel = false) => {
       dispatch({ type: "select", boardId: id, selection });
+      // A part and a row of the handoff table are never both selected.
+      if (selection !== null) setHandoffSel(null);
       setArrowSel(null);
       setLost(false);
       setMovedTo(null);
@@ -346,6 +427,8 @@ export function Workspace({
     (id: string, selection: Selection | null) => {
       const index = visibleRef.current.indexOf(id);
       if (index === 0 || index === 1) dispatch({ type: "focus-pane", pane: index });
+      // Choosing the empty ground puts the table's row down too.
+      if (selection === null) setHandoffSel(null);
       select(id, selection);
     },
     [select, dispatch],
@@ -784,10 +867,22 @@ export function Workspace({
     return true;
   };
   const askReason = agentBroken !== null ? "The file that holds requests can't be used. Start a new one in the bar at the bottom." : undefined;
+  // A row of the Handoff table is a screen of another board: a request about it names that board and that artboard, not the Handoff board.
+  const rowOnBar = handoffRow !== null && handoffSel !== null && agentBoard !== null && handoffSel.boardId === agentBoard.id ? handoffRow : null;
+  const rowScopeKey = rowOnBar === null ? null : `row\u0000${rowOnBar.key}`;
+  const rowScoped = rowOnBar !== null && rowScopeKey !== removedFor;
+  // What agents did to the chosen screen (or suggested for it): the same lines as "Recent edits", for the whole screen.
+  const handoffActivity = useMemo(() => {
+    if (rowOnBar === null) return null;
+    const artboard = artboardOfRow(project, rowOnBar);
+    return artboard === null ? [] : editsOnScreen(agent.state, rowOnBar.boardId, idsInScreen(artboard));
+  }, [rowOnBar, project, agent.state]);
   const sendRequest = (text: string): Promise<string | null> =>
     agentBoard === null
       ? Promise.resolve("There is no board to ask about.")
-      : agent.ask({ boardId: agentBoard.id, nodeId: scopeSelected && agentLocated !== null ? agentLocated.node.id : null, text });
+      : rowScoped && rowOnBar !== null
+        ? agent.ask({ boardId: rowOnBar.boardId, nodeId: rowOnBar.artboardId, text })
+        : agent.ask({ boardId: agentBoard.id, nodeId: scopeSelected && agentLocated !== null ? agentLocated.node.id : null, text });
 
   // Compare: the board as it would be, read only, on the canvas. Any edit, selection change or Escape ends it.
   const [compare, setCompare] = useState<{ id: string; boardId: string; board: Board } | null>(null);
@@ -798,6 +893,46 @@ export function Workspace({
   }, []);
   const compareRef = useRef(compare);
   compareRef.current = compare;
+  const handoffKeyRef = useRef<string | null>(null);
+  handoffKeyRef.current = handoffSel === null ? null : handoffSel.key;
+  rowActs.current = {
+    select: (boardId, key, fromLayers) => {
+      endCompare();
+      const index = visibleRef.current.indexOf(boardId);
+      if (index === 0 || index === 1) dispatch({ type: "focus-pane", pane: index });
+      // The board's own parts give way: a part and a row are never both selected.
+      dispatch({ type: "select", boardId, selection: null });
+      setArrowSel(null);
+      setLost(false);
+      setMovedTo(null);
+      setHandoffSel({ boardId, key });
+      if (fromLayers) {
+        setHandoffReveal({ key, n: ++revealCount.current });
+        requestAnimationFrame(() => controllers.current[index === 1 ? 1 : 0]?.revealPanel());
+      }
+    },
+    preview: () => {
+      if (handoffPrompt !== null) setPromptDialog({ refused: false });
+    },
+    copy: () => {
+      const text = handoffPrompt?.text;
+      const key = handoffSel?.key;
+      if (text === undefined || key === undefined) return;
+      void copyText(text).then((ok) => {
+        // "Copied" is said only when the clipboard took it. A refusal opens the text, selected, to copy by hand.
+        if (ok) setHandoffNote({ key, text: COPIED });
+        else if (handoffKeyRef.current === key) {
+          setHandoffNote(null);
+          setPromptDialog({ refused: true });
+        }
+      });
+    },
+    open: () => {
+      const artboard = handoffRow === null ? null : artboardOfRow(project, handoffRow);
+      if (handoffRow === null || artboard === null) return editing.report("That screen isn't on its board any more.");
+      goToIn(handoffRow.boardId, handoffRow.artboardIndex, String(artboard.id));
+    },
+  };
   // The previewed board draws its instances from the project as it would be, not as it is.
   const compareCtx = useMemo<RenderContext | undefined>(
     () =>
@@ -952,9 +1087,10 @@ export function Workspace({
   };
 
   // What is selected is told to main, for the person's Claude Code to read. Keyed on ids, and cleared on the way out.
-  const reportedBoard = agentBoard?.id ?? null;
-  const reportedArtboard = agentLocated !== null ? String(agentLocated.artboard.id) : null;
-  const reportedNode = agentLocated !== null && agentLocated.ancestors.length > 0 ? agentLocated.node.id : null;
+  // A chosen row of the Handoff table is reported as the screen it stands for.
+  const reportedBoard = rowOnBar !== null ? rowOnBar.boardId : (agentBoard?.id ?? null);
+  const reportedArtboard = rowOnBar !== null ? rowOnBar.artboardId : agentLocated !== null ? String(agentLocated.artboard.id) : null;
+  const reportedNode = rowOnBar === null && agentLocated !== null && agentLocated.ancestors.length > 0 ? agentLocated.node.id : null;
   useEffect(() => {
     const api = window.atelier?.agent;
     if (!api) return;
@@ -1079,6 +1215,10 @@ export function Workspace({
       }
       if (liveArrow) {
         setArrowSel(null);
+        return true;
+      }
+      if (handoffSel !== null) {
+        setHandoffSel(null);
         return true;
       }
       const model = focusedModel;
@@ -1405,7 +1545,9 @@ export function Workspace({
     ) : (
       <PromptBar
         scope={
-          scopeSelected && agentLocated !== null && flowPart === "step" && flowStepName !== null
+          rowScoped && rowOnBar !== null
+            ? { kind: "row", name: plain(rowOnBar.name, 60) }
+            : scopeSelected && agentLocated !== null && flowPart === "step" && flowStepName !== null
             ? { kind: "step", name: flowStepName }
             : scopeSelected && agentLocated !== null
             ? clusterSelected
@@ -1413,14 +1555,16 @@ export function Workspace({
               : { kind: "selection", name: agentBoard?.kind === "components" ? scopeName(componentPicks(components, agentLocated), agentLocated.node, labelFor(agentLocated.node)) : labelFor(agentLocated.node) }
             : { kind: "board", name: boardTitle(focusBoard) }
         }
-        onRemoveScope={scopeSelected ? () => setRemovedFor(scopeKey) : null}
+        onRemoveScope={rowScoped ? () => setRemovedFor(rowScopeKey) : scopeSelected ? () => setRemovedFor(scopeKey) : null}
         draft={draft}
         onDraft={setDraft}
         chips={starterChips(
           scopeSelected && agentLocated !== null ? agentLocated.node : null,
           agentLocated !== null && agentLocated.ancestors.length === 0,
           agentBoard?.kind,
-          scopeSelected && clusterSelected
+          rowScoped
+            ? "row"
+            : scopeSelected && clusterSelected
             ? "cluster"
             : scopeSelected && note !== null && agentLocated?.node === note.frame
               ? "note"
@@ -1466,6 +1610,18 @@ export function Workspace({
       onRefuse={onRefuse}
       marks={marks}
       footerNote={clusters.length > 0 ? statsLine(boardStats(clusters)) : null}
+      {...(focusBoard.kind === "handoff"
+        ? {
+            statusGroup: (
+              <HandoffStatusGroup
+                rows={handoffAll}
+                selectedKey={handoffSel !== null && handoffSel.boardId === focusBoard.id ? handoffSel.key : null}
+                onSelect={(key) => rowActs.current.select(focusBoard.id, key, true)}
+              />
+            ),
+            statusCount: `${handoffAll.length} ${handoffAll.length === 1 ? "screen" : "screens"}`,
+          }
+        : {})}
     />
   );
   const layersTitle = `Layers · ${focusedModel?.layerCount ?? 0}${located ? ` · ${labelFor(located.node)} selected` : ""}`;
@@ -1628,6 +1784,7 @@ export function Workspace({
                           onShowAll={(id) => setQuotes(id, false)}
                           onAddCluster={addCluster}
                           flow={flowPanes[index]}
+                          handoff={handoffPanes[index]}
                           onTurnOnFlow={(id) => setFlowOn((before) => new Set(before).add(id))}
                         />
                       </PaneSlot>
@@ -1675,6 +1832,23 @@ export function Workspace({
               title={`Inspector${located ? ` · ${labelFor(located.node)}` : ` · ${boardTitle(focusBoard)}`}`}
               keyId="inspector-panel"
               onExpand={() => dispatch({ type: "toggle-inspector" })}
+            />
+          ) : focusBoard.kind === "handoff" && located === null ? (
+            <HandoffInspector
+              row={rowOnBar}
+              summary={handoffTotals}
+              pack={rowOnBar === null ? null : handoffPack}
+              prompt={rowOnBar === null || handoffPrompt === null ? null : { cut: handoffPrompt.cut, fullLength: handoffPrompt.fullLength }}
+              note={rowOnBar === null ? null : handoffNoteText}
+              onPreview={onRowPreview}
+              onCopy={onRowCopy}
+              onOpenScreen={() => rowActs.current.open()}
+              activity={handoffActivity}
+              agentBroken={agentBroken !== null}
+              now={now}
+              reverting={reverting}
+              onRevert={(id) => void revertEdit(id)}
+              onCollapse={() => dispatch({ type: "toggle-inspector" })}
             />
           ) : (
             <InspectorFrame
@@ -1761,6 +1935,18 @@ export function Workspace({
             goToPart(entry.boardId, nodeId);
           }}
           onClose={() => setHistoryOpen(false)}
+        />
+      ) : null}
+      {promptDialog !== null && handoffRow !== null && handoffPrompt !== null ? (
+        <PromptDialog
+          key={handoffRow.key}
+          name={handoffRow.name}
+          text={handoffPrompt.text}
+          cut={handoffPrompt.cut}
+          fullLength={handoffPrompt.fullLength}
+          refused={promptDialog.refused}
+          onCopy={() => copyText(handoffPrompt.text)}
+          onClose={() => setPromptDialog(null)}
         />
       ) : null}
       {newBoard !== null ? (
