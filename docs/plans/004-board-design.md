@@ -139,6 +139,8 @@ A `handoff` group: `agents`, `pickCodeFolder`, `make`, `launch`, `openFolder`. T
 
 After each task the organiser reads the diff, re-runs typecheck and tests, and commits. Each phase ends with a look at the running app next to the artboards at 1440x900 and a usability check at 1280x672. The final state passes `pnpm test` three times in a row and `pnpm build`.
 
+Status on 2026-12-31, tested commit 56367e6: every task is built. `pnpm build` passes and `pnpm test` passed twice in a row. The third run was stopped by a low battery with only the desktop package unfinished, so three in a row is still to be confirmed. No real Claude Code or Codex session has read a handoff package yet.
+
 ## Decision log
 
 | ID | Decision | Why |
